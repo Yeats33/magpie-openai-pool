@@ -12,3 +12,10 @@
 This release is a second-party development based on
 [`yang0/magpie-gptfree`](https://github.com/yang0/magpie-gptfree), with the
 upstream MIT license and attribution preserved.
+
+## 0.9.0
+
+- Added official Codex synchronization for eligible subscription accounts.
+- Kept free-image and unknown accounts in the local image pool.
+- Reused existing OAuth credentials through a temporary `auth.json` and removed it after import.
+- Removed successfully migrated subscription accounts from the local text-routing provider.

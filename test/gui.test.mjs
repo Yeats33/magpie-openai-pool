@@ -398,6 +398,38 @@ test("GUI POST /api/sync and multi-account start progressively synchronize Provi
   } finally { await h.close(); }
 });
 
+test("GUI exposes official Codex sync without exposing credentials", async () => {
+  let received = null;
+  let providerSyncs = 0;
+  const h = await harness({
+    syncOfficial: async (input) => {
+      received = input;
+      return {
+        total: 3, candidates: 2, synced: 1, skipped: 1, failed: 0,
+        results: [
+          { email: "p***@example.com", status: "synced", provider: "codex" },
+          { email: "i***@example.com", status: "skipped", reason: "free-image-or-unknown" },
+        ],
+      };
+    },
+    onPoolChange: async () => {
+      providerSyncs++;
+      return { connected: true, count: 1 };
+    },
+  });
+  try {
+    const response = await h.api("codex/sync", { accessOnly: true });
+    assert.equal(response.status, 200);
+    assert.equal(received.accessOnly, true);
+    assert.equal(providerSyncs, 1);
+    assert.equal(response.json.synced, 1);
+    assert.equal(response.json.providerCount, 1);
+    assert.equal(JSON.stringify(response.json).includes("refresh"), false);
+  } finally {
+    await h.close();
+  }
+});
+
 test("GUI exposes 额度统计 tab, per-account image quota pills, GET /api/stats, quotaOnly refresh, and stats cleanup on remove", async () => {
   const alice = "alice@example.com";
   const bob = "bob@example.com";

@@ -142,12 +142,18 @@
           <div class="pool-actions">
             <button id="refreshAllPool" type="button" class="btn primary small">全部检测 / 刷新授权</button>
             <button id="syncProviders" type="button" class="btn secondary small">同步到 Providers</button>
+            <button id="syncOfficialCodex" type="button" class="btn primary small">订阅账号 → 官方 Codex</button>
             <button id="refreshAccounts" type="button" class="btn secondary small">刷新列表</button>
             <button id="goOAuth" type="button" class="btn secondary small">+ 网页登录授权</button>
             <button id="goImport" type="button" class="btn secondary small">+ 继续批量导入</button>
           </div>
         </div>
-        <p class="muted tiny">每个入池账号都会分别同步到 Magpie Providers 成为独立可勾选账号；打开某一行右侧的「优先使用」开关，即可将该账号加入优先号池（生图与对话均优先调度，限流后自动切到其余账号）。</p>
+        <p class="muted tiny">免费生图账号继续留在本地号池。订阅账号可用现有 OAuth 凭据导入官方 Codex，完成后会从本地文本路由移出。普通同步会让官方 Magpie 接管续期，过程不会再次打开 OAuth 浏览器。</p>
+        <div class="options-panel compact">
+          <label class="inline-check"><input type="checkbox" id="officialAccessOnly">
+            <span>仅导入 access token（不让官方续期，源凭据保持不变）</span></label>
+          <span class="muted tiny">建议关闭此项，让官方 Codex 正常续期。临时导入文件仅在本机生成，完成后立即删除。</span>
+        </div>
         <div class="pool-toolbar">
           <div id="poolSummary" class="pool-summary">加载中…</div>
           <input id="poolProxyInput" type="url" class="pool-proxy" spellcheck="false" autocomplete="off" aria-label="刷新用代理地址" placeholder="刷新代理（可选）如 http://127.0.0.1:7890">
@@ -296,7 +302,7 @@
       </section>
       <div id="notice" class="notice hidden" role="status"></div>
     </main>
-    <footer>OpenAI账号池 v0.8.0 · 所有凭证仅在本机处理。基于上游项目二次开发，请遵守上游使用规则与账号授权范围。</footer>
+    <footer>OpenAI账号池 v0.9.0 · 所有凭证仅在本机处理。基于上游项目二次开发，请遵守上游使用规则与账号授权范围。</footer>
   </div>
 </body>
 </html>

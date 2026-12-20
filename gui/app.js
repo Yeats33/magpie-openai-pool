@@ -404,6 +404,7 @@
     const hasRows = !!$("poolList")?.querySelector(".account-row");
     $("refreshAllPool").disabled = poolBusy || !hasRows;
     if ($("syncProviders")) $("syncProviders").disabled = poolBusy;
+    if ($("syncOfficialCodex")) $("syncOfficialCodex").disabled = poolBusy;
     if ($("refreshStatsQuota")) $("refreshStatsQuota").disabled = poolBusy || !hasRows;
     if ($("reloadStats")) $("reloadStats").disabled = poolBusy;
   }
@@ -482,6 +483,29 @@
         notice("当前号池暂无可用账号，已清理 Providers 中的空号池条目");
     } catch (err) {
       notice(err.message, true);
+    } finally {
+      setPoolBusyState(false);
+    }
+  }
+  async function syncOfficialCodexNow() {
+    if (poolBusy || busy) return;
+    setPoolBusyState(true);
+    try {
+      const accessOnly = $("officialAccessOnly")?.checked === true;
+      const res = await api("codex/sync", { accessOnly });
+      await loadPool();
+      const failed = Number(res.failed || 0);
+      const skipped = Number(res.skipped || 0);
+      const suffix = accessOnly ? "（仅 access token，官方不会续期）" : "（官方接管续期）";
+      if (res.synced > 0) {
+        notice(`已同步 ${res.synced} 个订阅账号到官方 Codex${suffix} · 跳过 ${skipped} 个 · 失败 ${failed} 个`);
+      } else if (failed > 0) {
+        notice(`没有完成官方 Codex 同步 · 跳过 ${skipped} 个 · 失败 ${failed} 个，请检查账号是否保留完整 OAuth 凭据`, true);
+      } else {
+        notice(`没有可同步的订阅账号 · 跳过 ${skipped} 个。免费生图账号会继续留在本地号池`);
+      }
+    } catch (err) {
+      notice("官方 Codex 同步失败：" + err.message, true);
     } finally {
       setPoolBusyState(false);
     }
@@ -1106,6 +1130,7 @@
     $("refreshAccounts").addEventListener("click", loadPool);
     $("refreshAllPool").addEventListener("click", () => refreshAccounts({ all: true }));
     $("syncProviders")?.addEventListener("click", syncProvidersNow);
+    $("syncOfficialCodex")?.addEventListener("click", syncOfficialCodexNow);
     $("refreshStatsQuota")?.addEventListener("click", () => refreshAccounts({ all: true, quotaOnly: true }));
     $("reloadStats")?.addEventListener("click", loadStats);
     $("savePolicy")?.addEventListener("click", savePolicy);
