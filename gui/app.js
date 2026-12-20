@@ -100,6 +100,27 @@
     }
     return json;
   }
+  async function copyText(value) {
+    const text = String(value ?? "");
+    if (!text) {
+      notice("没有可复制的内容", true);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const input = document.createElement("textarea");
+      input.value = text;
+      input.setAttribute("readonly", "");
+      input.style.position = "fixed";
+      input.style.opacity = "0";
+      document.body.append(input);
+      input.select();
+      document.execCommand?.("copy");
+      input.remove();
+    }
+    notice("已复制到剪贴板");
+  }
   function hasDraftChanges() {
     return $("pasteAccounts").value !== previewSource;
   }
@@ -756,6 +777,73 @@
       side.append(quotaPill);
 
       const controls = el("div", "account-buttons");
+      const details = el("div", "account-details hidden");
+      const detailValues = {};
+      const detailFields = [
+        ["email", "账号邮箱"],
+        ["password", "密码"],
+        ["totp", "2FA 密钥"],
+        ["mailUrl", "邮箱 URL"],
+      ];
+      const detailHead = el("div", "account-details-head");
+      detailHead.append(
+        el("strong", "", "本地保存的四要素"),
+        el("span", "muted tiny", "仅当前页面显示，不会写入日志"),
+      );
+      details.append(detailHead);
+      const detailGrid = el("div", "account-details-grid");
+      for (const [key, label] of detailFields) {
+        const field = el("label", "account-secret-field");
+        field.append(el("span", "", label));
+        const row = el("span", "account-secret-row");
+        const input = document.createElement("input");
+        input.type = key === "password" || key === "totp" ? "password" : "text";
+        input.readOnly = true;
+        input.autocomplete = "off";
+        input.spellcheck = false;
+        input.dataset.secretKey = key;
+        detailValues[key] = input;
+        const copy = el("button", "btn secondary small", "复制");
+        copy.type = "button";
+        copy.addEventListener("click", () => copyText(input.value));
+        row.append(input, copy);
+        field.append(row);
+        detailGrid.append(field);
+      }
+      details.append(detailGrid);
+      const detailActions = el("div", "account-details-actions");
+      const copyAll = el("button", "btn secondary small", "复制四要素");
+      copyAll.type = "button";
+      copyAll.addEventListener("click", () => {
+        const values = detailFields.map(([key, label]) => `${label}: ${detailValues[key].value}`);
+        void copyText(values.join("\n"));
+      });
+      const hideDetails = el("button", "btn secondary small", "隐藏");
+      hideDetails.type = "button";
+      hideDetails.addEventListener("click", () => {
+        details.classList.add("hidden");
+        showDetails.hidden = false;
+        for (const input of Object.values(detailValues)) input.value = "";
+      });
+      detailActions.append(copyAll, hideDetails);
+      details.append(detailActions);
+      const showDetails = el("button", "btn secondary small", "显示四要素");
+      showDetails.type = "button";
+      showDetails.addEventListener("click", async () => {
+        showDetails.disabled = true;
+        showDetails.textContent = "读取中…";
+        try {
+          const result = await api("account-details", { id: account.id });
+          for (const [key] of detailFields) detailValues[key].value = result[key] || "";
+          details.classList.remove("hidden");
+          showDetails.hidden = true;
+        } catch (err) {
+          notice("读取本地资料失败：" + err.message, true);
+        } finally {
+          showDetails.disabled = false;
+          showDetails.textContent = "显示四要素";
+        }
+      });
       const priorityLabel = document.createElement("label");
       priorityLabel.className = "priority-switch";
       priorityLabel.title = "开启后该账号将加入优先号池，生图与对话请求会优先调度";
@@ -815,9 +903,10 @@
         }
         catch (err) { notice(err.message, true); remove.disabled = false; }
       });
-      controls.append(priorityLabel, refresh, remove);
+      controls.append(showDetails, priorityLabel, refresh, remove);
       side.append(controls);
       item.append(side);
+      item.append(details);
       list.append(item);
     }
     setPoolBusyState(poolBusy);

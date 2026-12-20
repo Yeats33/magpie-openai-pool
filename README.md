@@ -6,7 +6,7 @@
 
 [![Magpie](https://img.shields.io/badge/Magpie-Plugin-3177d9)](https://github.com/yetone/magpie)
 [![license](https://img.shields.io/badge/license-MIT-16845c)](./package.json)
-[![version](https://img.shields.io/badge/version-0.9.2-a36207)](./package.json)
+[![version](https://img.shields.io/badge/version-0.9.3-a36207)](./package.json)
 
 这是基于 [`yang0/magpie-gptfree`](https://github.com/yang0/magpie-gptfree)
 的二次开发 fork。保留原项目 MIT 许可证、上游归属和历史提交，并在此基础上增加

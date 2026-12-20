@@ -129,6 +129,36 @@ test("GUI requires its page capability and Origin null to reach sensitive endpoi
   } finally { await h.close(); }
 });
 
+test("GUI keeps four local account fields out of the list and reveals them only on an authenticated request", async () => {
+  const secret = {
+    email: "manual@example.com",
+    password: "password-for-manual-login",
+    totp: "JBSWY3DPEHPK3PXP",
+    mailUrl: "https://mail.example.test/inbox/secret-link",
+    accessToken: future(),
+    authType: "http",
+  };
+  const h = await harness({ poolRead: async () => [secret] });
+  try {
+    const accounts = await h.api("accounts");
+    assert.equal(accounts.status, 200);
+    for (const value of [secret.password, secret.totp, secret.mailUrl])
+      assert(!JSON.stringify(accounts.json).includes(value));
+
+    assert.equal((await h.api("account-details", { id: "missing" })).status, 404);
+    const id = accounts.json.accounts[0].id;
+    const details = await h.api("account-details", { id });
+    assert.equal(details.status, 200);
+    assert.deepEqual(details.json, {
+      email: secret.email,
+      password: secret.password,
+      totp: secret.totp,
+      mailUrl: secret.mailUrl,
+    });
+    assert.equal((await h.api("account-details", { id }, { origin: "https://attacker.test" })).status, 403);
+  } finally { await h.close(); }
+});
+
 test("GUI rejects strict validation errors unless skipInvalid is opted in and validates proxy", async () => {
   let seenArgs;
   const h = await harness({

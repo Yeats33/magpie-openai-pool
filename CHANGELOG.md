@@ -13,6 +13,12 @@ This release is a second-party development based on
 [`yang0/magpie-gptfree`](https://github.com/yang0/magpie-gptfree), with the
 upstream MIT license and attribution preserved.
 
+## 0.9.3
+
+- Added an authenticated local-details view for the stored email, password, TOTP secret, and mailbox URL.
+- Kept the four fields hidden from account lists, logs, previews, and initial page HTML.
+- Added per-field copy controls and a copy-all action for manual account handling.
+
 ## 0.9.0
 
 - Added official Codex synchronization for eligible subscription accounts.
