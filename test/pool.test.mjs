@@ -37,12 +37,13 @@ test("vault keeps sensitive fields encrypted, updates and removes records", asyn
   const root = await mkdtemp(join(tmpdir(), "gptfree-test-"));
   try {
     const record = { email: "a@example.com", password: "super-secret-password",
-      totp: seed, accessToken: jwt(3600) };
+      totp: seed, mailUrl: "https://mail.example.test/inbox", accessToken: jwt(3600) };
     await upsertPool(record, { root });
     const rows = await listPool({ root });
     assert.equal(rows.length, 1);
     assert.equal(rows[0].password, "super-secret-password");
     assert.equal(rows[0].totp, seed);
+    assert.equal(rows[0].mailUrl, "https://mail.example.test/inbox");
     const encrypted = await readFile(join(root, "pool.enc.json"), "utf8");
     assert.equal(encrypted.includes("super-secret-password"), false);
     assert.equal(encrypted.includes(seed), false);
@@ -50,6 +51,20 @@ test("vault keeps sensitive fields encrypted, updates and removes records", asyn
     await upsertPool({ ...record, password: "second-secret" }, { root });
     assert.equal((await listPool({ root })).length, 1);
     assert.equal((await listPool({ root }))[0].password, "second-secret");
+    await upsertPool({
+      email: "a@example.com",
+      password: "",
+      totp: "",
+      accessToken: jwt(3600),
+      refreshToken: "refresh",
+      idToken: "id",
+      authType: "oauth",
+    }, { root });
+    const merged = (await listPool({ root }))[0];
+    assert.equal(merged.password, "second-secret");
+    assert.equal(merged.totp, seed);
+    assert.equal(merged.mailUrl, "https://mail.example.test/inbox");
+    assert.equal(merged.refreshToken, "refresh");
     assert.equal((await removePool("a@example.com", { root })).removed, 1);
     assert.equal((await listPool({ root })).length, 0);
   } finally { await rm(root, { recursive: true, force: true }); }

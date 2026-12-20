@@ -15,7 +15,26 @@ test("classification separates Codex subscription and web image accounts", () =>
   const web = jwt({ client_id: "app_2SKx67EdpoN0G6j64rFvigXD" });
   assert.equal(classifyAccount({ token: codex, codexVerified: true }).subscriptionClass, ACCOUNT_CLASSES.SUBSCRIPTION);
   assert.equal(classifyAccount({ token: web, imageVerified: true }).subscriptionClass, ACCOUNT_CLASSES.FREE_IMAGE);
+  assert.equal(classifyAccount({ token: web, imageVerified: true, planType: "plus" }).subscriptionClass, ACCOUNT_CLASSES.PLUS_IMAGE);
   assert.equal(classifyAccount({ token: "", imageVerified: false }).subscriptionClass, ACCOUNT_CLASSES.UNKNOWN);
+});
+
+test("Plus web image accounts remain distinct from free image accounts", async () => {
+  const store = createInMemoryStatsStore();
+  await recordQuotaCheck({
+    email: "plus@example.com",
+    quota: 120,
+    planType: "plus",
+  }, { statsStore: store });
+  const web = jwt({ client_id: "app_2SKx67EdpoN0G6j64rFvigXD" });
+  const summary = summarizePoolStats([{
+    email: "plus@example.com",
+    password: "p",
+    totp: "",
+    accessToken: web,
+  }], store.state);
+  assert.equal(summary.accounts[0].subscriptionClass, ACCOUNT_CLASSES.PLUS_IMAGE);
+  assert.equal(summary.quotaStats.plusImage, 1);
 });
 
 test("image quota is stored independently from unavailable text usage", async () => {

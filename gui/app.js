@@ -394,6 +394,9 @@
     if (account.subscriptionClass === "subscription") {
       return { cls: "good", text: "订阅池", title: "已通过 Codex models endpoint 验证，可用于文本请求" };
     }
+    if (account.subscriptionClass === "plus-image") {
+      return { cls: "warn", text: "PLUS 待官方", title: "ChatGPT Web 已确认 Plus 订阅，账号应补充到官方 Provider，不进入本地免费生图池" };
+    }
     if (account.subscriptionClass === "free-image") {
       return { cls: "warn", text: "免费生图池", title: "只确认了 ChatGPT Web 生图能力，不参与 ChatGPT/Codex 文本路由" };
     }
@@ -496,16 +499,40 @@
       await loadPool();
       const failed = Number(res.failed || 0);
       const skipped = Number(res.skipped || 0);
-      const suffix = accessOnly ? "（仅 access token，官方不会续期）" : "（官方接管续期）";
+      const suffix = accessOnly ? "（仅 access token，官方不会续期）" : "（官方补充并接管续期）";
       if (res.synced > 0) {
-        notice(`已同步 ${res.synced} 个订阅账号到官方 Codex${suffix} · 跳过 ${skipped} 个 · 失败 ${failed} 个`);
+        notice(`已将 ${res.synced} 个订阅账号补充到官方 Provider${suffix} · 本地加密号池仍保留原账号，但 Plus 不进入本地生图 · 跳过 ${skipped} 个 · 失败 ${failed} 个`);
       } else if (failed > 0) {
-        notice(`没有完成官方 Codex 同步 · 跳过 ${skipped} 个 · 失败 ${failed} 个，请检查账号是否保留完整 OAuth 凭据`, true);
+        notice(`没有完成官方 Provider 同步 · 跳过 ${skipped} 个 · 失败 ${failed} 个，请检查账号是否保留完整 OAuth 凭据`, true);
       } else {
-        notice(`没有可同步的订阅账号 · 跳过 ${skipped} 个。免费生图账号会继续留在本地号池`);
+        const plusImage = Number(res.plusImage || 0);
+        notice(plusImage > 0
+          ? `检测到 ${plusImage} 个 Plus 账号，但缺少完整官方 Codex OAuth，请导入官方凭据后同步；账号不会进入本地免费生图池`
+          : `没有可补充到官方 Provider 的订阅账号 · 跳过 ${skipped} 个 · 本地增强号池未移除账号`);
       }
     } catch (err) {
-      notice("官方 Codex 同步失败：" + err.message, true);
+      notice("官方 Provider 同步失败：" + err.message, true);
+    } finally {
+      setPoolBusyState(false);
+    }
+  }
+  async function importCodexAuthFiles(files) {
+    if (poolBusy || busy || !files?.length) return;
+    setPoolBusyState(true);
+    try {
+      const documents = [];
+      for (const file of files) {
+        if (file.size > 1024 * 1024) throw new Error(file.name + " 超过 1 MiB");
+        documents.push(await file.text());
+      }
+      const res = await api("codex/import-auth", { documents });
+      await loadPool();
+      const failed = Number(res.failed || 0);
+      notice(`官方凭据导入完成：发现 ${res.total || 0} 个账号，写入本地号池 ${res.added || 0} 个`
+        + `${res.refreshed ? `，已刷新 ${res.refreshed} 个` : ""}`
+        + `${failed ? `，失败 ${failed} 个` : ""}。原有账密、2FA 和邮箱链接会继续保留`);
+    } catch (err) {
+      notice("官方凭据导入失败：" + err.message, true);
     } finally {
       setPoolBusyState(false);
     }
@@ -540,6 +567,7 @@
     const totalSuccess = Number(qs.totalSuccess ?? 0);
     const totalFail = Number(qs.totalFail ?? 0);
     const subscriptionAccounts = Number(qs.subscription ?? accounts.filter((a) => a.subscriptionClass === "subscription").length);
+    const plusImageAccounts = Number(qs.plusImage ?? accounts.filter((a) => a.subscriptionClass === "plus-image").length);
     const freeImageAccounts = Number(qs.freeImage ?? accounts.filter((a) => a.subscriptionClass === "free-image").length);
 
     $("statTotalAccounts").textContent = String(totalAccounts);
@@ -551,6 +579,7 @@
     $("statTotalSuccess").textContent = String(totalSuccess);
     $("statTotalFail").textContent = String(totalFail);
     $("statSubscriptionAccounts").textContent = String(subscriptionAccounts);
+    $("statPlusImageAccounts").textContent = String(plusImageAccounts);
     $("statFreeImageAccounts").textContent = String(freeImageAccounts);
     $("statQuotaNote").textContent = uncheckedAccounts > 0
       ? `尚有 ${uncheckedAccounts} 个账号未检测额度`
@@ -1131,6 +1160,11 @@
     $("refreshAllPool").addEventListener("click", () => refreshAccounts({ all: true }));
     $("syncProviders")?.addEventListener("click", syncProvidersNow);
     $("syncOfficialCodex")?.addEventListener("click", syncOfficialCodexNow);
+    $("importCodexAuth")?.addEventListener("click", () => $("codexAuthFiles")?.click());
+    $("codexAuthFiles")?.addEventListener("change", (event) => {
+      void importCodexAuthFiles(Array.from(event.target.files || []));
+      event.target.value = "";
+    });
     $("refreshStatsQuota")?.addEventListener("click", () => refreshAccounts({ all: true, quotaOnly: true }));
     $("reloadStats")?.addEventListener("click", loadStats);
     $("savePolicy")?.addEventListener("click", savePolicy);

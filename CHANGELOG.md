@@ -18,4 +18,18 @@ upstream MIT license and attribution preserved.
 - Added official Codex synchronization for eligible subscription accounts.
 - Kept free-image and unknown accounts in the local image pool.
 - Reused existing OAuth credentials through a temporary `auth.json` and removed it after import.
-- Removed successfully migrated subscription accounts from the local text-routing provider.
+- Kept successfully imported accounts in the local encrypted pool and local routing provider.
+
+## 0.9.1
+
+- Added a `plus-image` class for ChatGPT Plus accounts with Web image access but no Codex OAuth.
+- Added direct JSON import for native Codex, CodexBar, Cockpit Tools, CLIProxyAPI, and Sub2API credential shapes.
+- Preserved local email, password, TOTP secret, and mailbox URL when OAuth credentials are imported or synced for the same account.
+- Saved refresh and ID tokens returned by the HTTP login adapter.
+- Positioned the project as an enhancement layer for the official Provider. Only Free image accounts use local image routing. Plus accounts are official Provider candidates and stay out of local image dispatch.
+
+## 0.9.2
+
+- Corrected Plus routing so `plus-image` accounts are candidates for the official Provider and never enter local image dispatch.
+- Kept only explicitly classified `free-image` accounts in the local image pool.
+- Preserved compatibility for legacy records without a stored account class.

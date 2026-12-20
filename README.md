@@ -1,12 +1,12 @@
 # OpenAI账号池（magpie-openai-pool）
 
-> **3 分钟拥有一个自己的 OpenAI 账号池：订阅账号与免费生图账号清晰分层。**
+> **官方 Provider 的补充与增强工具：多账号、生图额度、轮换和故障转移统一管理。**
 >
 > 不装环境、不跑浏览器、不用改配置。填个仓库地址，把账号文本粘进去，剩下的插件自己干。
 
 [![Magpie](https://img.shields.io/badge/Magpie-Plugin-3177d9)](https://github.com/yetone/magpie)
 [![license](https://img.shields.io/badge/license-MIT-16845c)](./package.json)
-[![version](https://img.shields.io/badge/version-0.9.0-a36207)](./package.json)
+[![version](https://img.shields.io/badge/version-0.9.2-a36207)](./package.json)
 
 这是基于 [`yang0/magpie-gptfree`](https://github.com/yang0/magpie-gptfree)
 的二次开发 fork。保留原项目 MIT 许可证、上游归属和历史提交，并在此基础上增加
@@ -23,7 +23,7 @@ OpenAI 账号分层、额度边界说明和新的管理界面。
 - **多账号轮询与故障转移**：每个账号单独同步到 Magpie，支持首选优先、均匀轮转、额度优先三种策略。
 - **生图真能用**：不只聊天，文生图、改图都能跑，普号的图片额度一样用得上。图片模型覆盖 **GPT Image 2** 与 **GPT Image 2.6 全系列**（`gpt-image-2` / `gpt-image-2.6` / `gpt-image-2.6-flare` / `gpt-image-2.6-sunburst`），2.6 系列还支持生成 GIF 动图。
 - **额度边界清楚**：界面单独显示真实生图额度、Codex 资格和同步状态。ChatGPT/Codex 文本剩余额度没有公开的第三方读取接口，不会由图片额度或请求次数推算。
-- **订阅账号同步官方 Codex**：已有完整 OAuth 凭据的订阅账号可直接生成临时 `auth.json`，调用 Magpie 原生导入，不重新打开 OAuth 浏览器。成功迁移后从本地文本路由移出，免费生图账号继续留在本地池。
+- **官方 Provider 补充与增强**：已有完整 OAuth 凭据的订阅账号可直接生成临时 `auth.json`，补充到官方 Provider，不重新打开 OAuth 浏览器。订阅账号继续保存在本地加密号池用于状态管理，只有免费账号进入本地生图池。
 - **数据不出本机**：凭证加密保存在你自己的电脑上，界面只显示打码邮箱。
 
 > [!IMPORTANT]
@@ -76,16 +76,16 @@ https://github.com/Yeats33/magpie-openai-pool
 - 进 **「额度统计」**：六个大数字一眼看全局，还能单账号点「检测额度」。
 - 回 Magpie 正常选模型聊天 / 画图即可，轮询和故障转移插件全接管。
 
-### 订阅账号迁移到官方 Codex
+### 订阅账号补充到官方 Provider
 
-在「我的账号池」点击 **「订阅账号 → 官方 Codex」**。插件只处理被识别为
-`subscription` 且同时保存了 `access_token`、`refresh_token`、`id_token` 和
+在「我的账号池」点击 **「订阅账号 → 官方 Provider」**。插件处理被识别为
+`subscription` 或 `plus-image` 且同时保存了 `access_token`、`refresh_token`、`id_token` 和
 ChatGPT `account_id` 的账号。它会在本机号池目录生成权限为 `0600` 的临时
 `auth.json`，调用 `magpie accounts import codex`，完成后立即删除临时文件。
 
-默认模式允许官方 Magpie 接管后续续期。勾选「仅导入 access token」时不会让官方
-续期，适合只想验证导入的场景。缺少完整 OAuth 凭据的订阅账号会跳过并保留在本地
-池中，免费生图账号始终不会被当成 Codex 订阅账号迁移。
+默认模式允许官方 Magpie 接管后续续期，同时保留本地增强号池记录。勾选「仅导入 access token」时不会让官方
+续期，适合只想验证导入的场景。缺少完整 OAuth 凭据的 Plus 生图账号会明确标记为
+`plus-image` 并等待导入官方 Provider 凭据，不会进入本地免费生图池。普通免费账号继续保留在本地生图池，免费生图账号始终不会被当成订阅账号同步。
 
 ---
 

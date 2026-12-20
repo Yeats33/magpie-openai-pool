@@ -57,6 +57,7 @@ test("format 4: 5-column lines with JWT access_token and refresh_token or mail l
   assert.equal(a.accounts.length, 2);
   assert.equal(a.accounts[0].kind, "access_token");
   assert.equal(a.accounts[0].accessToken, future);
+  assert.equal(a.accounts[0].refreshToken, "rt_secret_token_123");
   assert.equal(a.accounts[0].hasRefreshToken, true);
   assert.equal(a.accounts[1].kind, "access_token");
   assert.equal(a.accounts[1].mailUrl, "https://mail.example.store/inbox");

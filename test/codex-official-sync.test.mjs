@@ -57,6 +57,46 @@ test("official sync skips free-image accounts and keeps them local", async () =>
   assert.equal(isPoolRecord(free), true);
 });
 
+test("official sync treats Plus accounts as official candidates", async () => {
+  const plus = {
+    ...subscription,
+    email: "plus@example.com",
+    subscriptionClass: "plus-image",
+  };
+  let called = false;
+  const writes = [];
+  const result = await syncSubscriptionAccounts({
+    poolRead: async () => [plus],
+    poolWrite: async (record) => writes.push(record),
+    runImporter: async () => { called = true; return { ok: true }; },
+    root: await mkdtemp(join(tmpdir(), "openai-pool-sync-")),
+  });
+  assert.equal(called, true);
+  assert.equal(result.candidates, 1);
+  assert.equal(result.synced, 1);
+  assert.equal(writes[0].codexAccessStatus, "official-synced");
+});
+
+test("Plus without Codex OAuth waits for official credentials", async () => {
+  const plus = {
+    ...subscription,
+    email: "plus-no-oauth@example.com",
+    subscriptionClass: "plus-image",
+    refreshToken: "",
+    idToken: "",
+    accountId: "",
+  };
+  const result = await syncSubscriptionAccounts({
+    poolRead: async () => [plus],
+    poolWrite: async () => { throw new Error("must not write"); },
+    runImporter: async () => { throw new Error("must not import"); },
+    root: await mkdtemp(join(tmpdir(), "openai-pool-sync-")),
+  });
+  assert.equal(result.candidates, 1);
+  assert.equal(result.plusImage, 1);
+  assert.equal(result.results[0].reason, "plus-missing-codex-oauth");
+});
+
 test("official sync rejects incomplete OAuth and preserves the pool record", async () => {
   const incomplete = { ...subscription, refreshToken: "" };
   let called = false;

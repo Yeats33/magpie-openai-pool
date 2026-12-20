@@ -224,6 +224,52 @@ test("poolFetch /images/generations supports 401 reauth, 429/502 failover, prefe
   assert.equal(calls[0].token, accB.accessToken);
 });
 
+test("local image dispatch keeps Free accounts and excludes Plus accounts", async () => {
+  const plus = {
+    email: "plus@example.com",
+    password: "p",
+    totp: seed,
+    accessToken: jwt(3600, "plus@example.com"),
+    subscriptionClass: "plus-image",
+  };
+  const free = {
+    email: "free@example.com",
+    password: "p",
+    totp: seed,
+    accessToken: jwt(3600, "free@example.com"),
+    subscriptionClass: "free-image",
+  };
+  const used = [];
+  const response = await poolFetch(CODEX_BASE + "/images/generations", {
+    method: "POST",
+    body: JSON.stringify({ model: "gpt-image-2", prompt: "a cat" }),
+  }, {
+    read: async () => [plus, free],
+    runWorker: async (payload) => {
+      used.push(payload.access_token);
+      return { ok: true, created: 1, data: [{ b64_json: "AAA", media_type: "image/png" }] };
+    },
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(used, [free.accessToken]);
+});
+
+test("local image dispatch rejects a pool containing only Plus accounts", async () => {
+  const plus = {
+    email: "plus-only@example.com",
+    password: "p",
+    totp: seed,
+    accessToken: jwt(3600, "plus-only@example.com"),
+    subscriptionClass: "plus-image",
+  };
+  const response = await poolFetch(CODEX_BASE + "/images/generations", {
+    method: "POST",
+    body: JSON.stringify({ model: "gpt-image-2", prompt: "a cat" }),
+  }, { read: async () => [plus] });
+  assert.equal(response.status, 503);
+  assert.match(await response.text(), /免费生图池为空/);
+});
+
 test("content policy refusal (400) stops immediately without burning remaining pooled accounts", async () => {
   const acc1 = { email: "a@example.com", password: "p", totp: seed, accessToken: jwt(3600, "a@example.com") };
   const acc2 = { email: "b@example.com", password: "p", totp: seed, accessToken: jwt(3600, "b@example.com") };
