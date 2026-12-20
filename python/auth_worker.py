@@ -1,4 +1,4 @@
-"""Standalone DSH-style Platform HTTP auth worker for Magpie GPTFree.
+"""Standalone DSH-style Platform HTTP auth worker for the OpenAI account pool.
 
 Adapted from yang0/chatgpt2api-dsh/scripts/auth-worker.py (user-requested).
 Uses the original HTTP authorization/password/TOTP/token flow, not Playwright
@@ -23,7 +23,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
-# Resolve only the helpers bundled with GPTFree. No DSH installation,
+# Resolve only the helpers bundled with this project. No DSH installation,
 # service directory, or environment is consulted.
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:

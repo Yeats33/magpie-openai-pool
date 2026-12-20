@@ -40,12 +40,12 @@ async function harness(options = {}) {
   return { service, base, page, api, close: () => service.close() };
 }
 
-test("Providers uses GPT号池 display name and exposes browser OAuth + direct TXT file dialog methods", async () => {
+test("Providers uses OpenAI账号池 display name and exposes browser OAuth + direct TXT file dialog methods", async () => {
   const plugin = await GPTFreePoolPlugin();
   const cfg = { provider: {} };
   await plugin.config(cfg);
-  assert.equal(cfg.provider[POOL_PROVIDER].name, "GPT号池");
-  assert.equal(plugin.auth.provider, "gptfree-pool");
+  assert.equal(cfg.provider[POOL_PROVIDER].name, "OpenAI账号池");
+  assert.equal(plugin.auth.provider, "openai-pool");
   assert.equal(plugin.auth.single, undefined);
   assert.equal(plugin.auth.methods.length, 2);
   assert.equal(plugin.auth.methods[0].type, "oauth");
@@ -54,11 +54,11 @@ test("Providers uses GPT号池 display name and exposes browser OAuth + direct T
   assert.equal(plugin.auth.methods[1].type, "oauth");
   assert.equal(plugin.auth.methods[1].keyless, undefined);
   assert.equal(plugin.auth.methods[1].prompts, undefined);
-  assert.equal(plugin.auth.methods[1].label.includes("GPT号池"), true);
+  assert.equal(plugin.auth.methods[1].label.includes("OpenAI账号池"), true);
   assert.equal(typeof plugin.auth.methods[1].authorize, "function");
 });
 
-test("Windows native picker invokes a system OpenFileDialog titled GPT号池, never a shell or browser", async () => {
+test("Windows native picker invokes a system OpenFileDialog titled OpenAI账号池, never a shell or browser", async () => {
   let used;
   const value = await pickAccountTxt({
     platform: "win32",
@@ -73,7 +73,7 @@ test("Windows native picker invokes a system OpenFileDialog titled GPT号池, ne
   assert.equal(used.opts.windowsHide, true);
   assert.equal(used.args.includes("-STA"), true);
   assert.equal(used.args.join(" ").includes("OpenFileDialog"), true);
-  assert.equal(used.args.join(" ").includes("GPT号池"), true);
+  assert.equal(used.args.join(" ").includes("OpenAI账号池"), true);
   for (const [os, cmd] of Object.entries(NATIVE_PICKER_COMMANDS)) {
     assert(["win32", "darwin", "linux"].includes(os));
     assert(!cmd.args.join(" ").includes("http://"));
@@ -95,7 +95,7 @@ test("clicking plugin immediately opens native picker dialog without prompt butt
   assert.equal(r1.type, "failed");
   assert.equal(r2.type, "failed");
   assert.match(r1.error, /未选择/);
-  assert.match(r1.error, /GPT号池/);
+  assert.match(r1.error, /OpenAI账号池/);
 
   const ac = new AbortController();
   ac.abort();
@@ -220,7 +220,7 @@ test("native provider multi-account TXT registers every imported account individ
   } finally { await h.close(); await file.close(); }
 });
 
-test("malformed TXT picked from dialog auto-stages into sidebar GPT号池 draft without secrets in /ui HTML", async () => {
+test("malformed TXT picked from dialog auto-stages into sidebar OpenAI账号池 draft without secrets in /ui HTML", async () => {
   const mixed = `bad-email----wrong\nvalid@example.com----super-pw----${seed}`;
   const file = await txtTemp(mixed);
   const h = await harness();
@@ -232,7 +232,7 @@ test("malformed TXT picked from dialog auto-stages into sidebar GPT号池 draft 
     const strictFail = await method.authorize(undefined);
     assert.equal(strictFail.type, "failed");
     assert.match(strictFail.error, /第 1 行/);
-    assert.match(strictFail.error, /左侧菜单「GPT号池」/);
+    assert.match(strictFail.error, /左侧菜单「OpenAI账号池」/);
     assert(!strictFail.error.includes("super-pw"));
     assert(!strictFail.error.includes(seed));
 
@@ -248,14 +248,14 @@ test("malformed TXT picked from dialog auto-stages into sidebar GPT号池 draft 
   } finally { await h.close(); await file.close(); }
 });
 
-test("native picker unavailability failure falls back to clear sidebar GPT号池 hint", async () => {
+test("native picker unavailability failure falls back to clear sidebar OpenAI账号池 hint", async () => {
   const method = nativeImportMethod({
     picker: async () => { throw new Error("unexpected dialog crash"); },
     server: async () => { throw new Error("server should not start"); },
   });
   const res = await method.authorize();
   assert.equal(res.type, "failed");
-  assert.match(res.error, /左侧菜单「GPT号池」/);
+  assert.match(res.error, /左侧菜单「OpenAI账号池」/);
 });
 
 test("native provider all-failed import never marks Magpie as signed in", async () => {
@@ -275,7 +275,7 @@ test("native provider all-failed import never marks Magpie as signed in", async 
     const result = await started.callback();
     assert.equal(result.type, "failed");
     assert.match(result.error, /没有账号成功入池/);
-    assert.match(result.error, /GPT号池/);
+    assert.match(result.error, /OpenAI账号池/);
   } finally { await h.close(); await file.close(); }
 });
 
@@ -283,7 +283,7 @@ test("the only import web UI is Magpie's sandboxed page; old browser tickets are
   const h = await harness();
   try {
     assert.match(h.page, /data-entry="sidebar"/);
-    assert.match(h.page, /GPT号池/);
+    assert.match(h.page, /OpenAI账号池/);
     assert.match(h.page, /批量导入账号/);
     const wrong = await fetch(h.base + "/ui?ticket=" + "f".repeat(48));
     assert.equal(wrong.status, 410);

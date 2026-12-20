@@ -304,8 +304,8 @@ test("pool plugin exposes provider and keyless sign-in", async () => {
   const hooks = await GPTFreePoolPlugin();
   const config = { provider: {} };
   await hooks.config(config);
-  assert.equal(config.provider["gptfree-pool"].api, CODEX_BASE);
-  assert.equal(config.provider["gptfree-pool"].npm, "@ai-sdk/openai");
+  assert.equal(config.provider["openai-pool"].api, CODEX_BASE);
+  assert.equal(config.provider["openai-pool"].npm, "@ai-sdk/openai");
   assert.equal(hooks.auth.methods.length, 2); assert.equal(hooks.auth.methods[0].type, "oauth"); assert.equal(hooks.auth.methods[1].type, "oauth"); // Browser OAuth + native OS file import
 });
 

@@ -3,7 +3,7 @@
 // storage, query strings, logs, or plugin options.
 (() => {
   const $ = (id) => document.getElementById(id);
-  const session = document.querySelector('meta[name="gptfree-session"]')?.content || "";
+  const session = document.querySelector('meta[name="openai-pool-session"]')?.content || "";
   const labels = {
     standard: "邮箱 + 密码 + 2FA",
     mail_link: "附邮箱链接",
@@ -78,7 +78,7 @@
   async function api(route, data = undefined) {
     const opts = {
       method: data === undefined ? "GET" : "POST",
-      headers: { "X-GPTFree-Session": session },
+      headers: { "X-OpenAI-Pool-Session": session },
       cache: "no-store",
       credentials: "omit",
     };
@@ -390,6 +390,15 @@
       title: "尚未向 chatgpt.com 查询生图额度，点击检测/刷新获取真实额度",
     };
   }
+  function classBadgeInfo(account) {
+    if (account.subscriptionClass === "subscription") {
+      return { cls: "good", text: "订阅池", title: "已通过 Codex models endpoint 验证，可用于文本请求" };
+    }
+    if (account.subscriptionClass === "free-image") {
+      return { cls: "warn", text: "免费生图池", title: "只确认了 ChatGPT Web 生图能力，不参与 ChatGPT/Codex 文本路由" };
+    }
+    return { cls: "neutral", text: "待检测", title: "尚未确认账号属于订阅池或免费生图池" };
+  }
   function setPoolBusyState(next) {
     poolBusy = next;
     const hasRows = !!$("poolList")?.querySelector(".account-row");
@@ -506,6 +515,8 @@
     const totalQuota = Number(qs.totalQuota ?? 0);
     const totalSuccess = Number(qs.totalSuccess ?? 0);
     const totalFail = Number(qs.totalFail ?? 0);
+    const subscriptionAccounts = Number(qs.subscription ?? accounts.filter((a) => a.subscriptionClass === "subscription").length);
+    const freeImageAccounts = Number(qs.freeImage ?? accounts.filter((a) => a.subscriptionClass === "free-image").length);
 
     $("statTotalAccounts").textContent = String(totalAccounts);
     $("statActiveAccounts").textContent = String(activeAccounts);
@@ -515,6 +526,8 @@
       : String(totalQuota);
     $("statTotalSuccess").textContent = String(totalSuccess);
     $("statTotalFail").textContent = String(totalFail);
+    $("statSubscriptionAccounts").textContent = String(subscriptionAccounts);
+    $("statFreeImageAccounts").textContent = String(freeImageAccounts);
     $("statQuotaNote").textContent = uncheckedAccounts > 0
       ? `尚有 ${uncheckedAccounts} 个账号未检测额度`
       : erroredAccounts > 0
@@ -550,7 +563,7 @@
     if (!accounts.length) {
       const tr = el("tr");
       const td = el("td", "stats-empty", "号池暂无账号，暂无额度统计明细。");
-      td.colSpan = 7;
+      td.colSpan = 8;
       tr.append(td);
       tbody.replaceChildren(tr);
       return;
@@ -568,9 +581,18 @@
       tr.append(nameTd);
 
       const planTd = el("td");
-      planTd.append(el("span", "pill " + (account.planType ? "plan" : "neutral"),
-        account.planType ? account.planType.toUpperCase() : "未知"));
+      const classBadge = classBadgeInfo(account);
+      const classPill = el("span", "pill " + classBadge.cls, classBadge.text);
+      classPill.title = classBadge.title;
+      planTd.append(classPill);
       tr.append(planTd);
+
+      const codexTd = el("td");
+      const codexText = account.codexAccessStatus === "verified"
+        ? "已验证" : account.codexAccessStatus === "not-verified"
+          ? "仅生图" : "未检测";
+      codexTd.append(el("span", "pill " + (account.codexAccessStatus === "verified" ? "good" : "neutral"), codexText));
+      tr.append(codexTd);
 
       const statusTd = el("td");
       statusTd.append(el("span", "pill " + q.cls, q.statusLabel));
@@ -651,6 +673,10 @@
       if (account.planType) {
         head.append(el("span", "pill plan", account.planType.toUpperCase()));
       }
+      const classBadge = classBadgeInfo(account);
+      const classPill = el("span", "pill " + classBadge.cls, classBadge.text);
+      classPill.title = classBadge.title;
+      head.append(classPill);
       left.append(head);
 
       const q = quotaBadgeInfo(account);
@@ -730,7 +756,7 @@
           if (removed.connectionError)
             notice("账号已移除，但 Magpie 供应商状态同步失败", true);
           else if (removed.providerConnected === false)
-            notice("最后一个账号已移除，GPT号池已自动断开");
+            notice("最后一个账号已移除，OpenAI账号池已自动断开");
           else
             notice("账号已从本地号池移除，其余账号将继续轮询工作");
         }

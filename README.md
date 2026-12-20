@@ -1,27 +1,32 @@
-# GPT号池（magpie-gptfree）
+# OpenAI账号池（magpie-openai-pool）
 
-> **3 分钟拥有一个自己的 GPT 号池：批量导入、自动轮询、生图额度一目了然。**
+> **3 分钟拥有一个自己的 OpenAI 账号池：订阅账号与免费生图账号清晰分层。**
 >
 > 不装环境、不跑浏览器、不用改配置。填个仓库地址，把账号文本粘进去，剩下的插件自己干。
 
 [![Magpie](https://img.shields.io/badge/Magpie-Plugin-3177d9)](https://github.com/yetone/magpie)
 [![license](https://img.shields.io/badge/license-MIT-16845c)](./package.json)
-[![version](https://img.shields.io/badge/version-0.7.0-a36207)](./package.json)
+[![version](https://img.shields.io/badge/version-0.8.0-a36207)](./package.json)
+
+这是基于 [`yang0/magpie-gptfree`](https://github.com/yang0/magpie-gptfree)
+的二次开发 fork。保留原项目 MIT 许可证、上游归属和历史提交，并在此基础上增加
+OpenAI 账号分层、额度边界说明和新的管理界面。
 
 ---
 
 ## 这玩意儿能干什么
 
-一个 Magpie 插件，把**一堆便宜的 GPT 普号**变成**一个会自动轮询、自动换号、自动重登的号池**：
+一个 Magpie 插件，把多个 OpenAI 账号变成分层管理的账号池：
 
 - **批量导入 & 网页登录授权**：既可以把账号文本一行一个粘进文本框批量导入、直接改错，也支持像普通供应商一样点击「网页登录授权」跳转浏览器或复制链接到任意浏览器授权入池（自动续期并即时探测生图额度）。
-- **多账号真轮询 & 优先号池**：每个账号单独出现在 Magpie 里，可在列表中直接打开「优先使用」开关把常用/高额度账号置顶组成优先号池；支持首选优先、均匀轮转、额度优先三种策略，某个号限流或挂了自动切下一个。
+- **订阅池与免费生图池分层**：通过 Codex models endpoint 验证的账号进入订阅池，只有 ChatGPT Web 生图能力的账号进入免费生图池。免费账号不会被路由到 ChatGPT/Codex 文本请求。
+- **多账号轮询与故障转移**：每个账号单独同步到 Magpie，支持首选优先、均匀轮转、额度优先三种策略。
 - **生图真能用**：不只聊天，文生图、改图都能跑，普号的图片额度一样用得上。图片模型覆盖 **GPT Image 2** 与 **GPT Image 2.6 全系列**（`gpt-image-2` / `gpt-image-2.6` / `gpt-image-2.6-flare` / `gpt-image-2.6-sunburst`），2.6 系列还支持生成 GIF 动图。
-- **额度看得见**：「我的账号池」每个号旁边直接显示**真实剩余生图额度**；「额度统计」页给你 当前账号 / 可用 / 限流 / 剩余额度 / 成功 / 失败 六个数字。
+- **额度边界清楚**：界面单独显示真实生图额度、Codex 资格和同步状态。ChatGPT/Codex 文本剩余额度没有公开的第三方读取接口，不会由图片额度或请求次数推算。
 - **数据不出本机**：凭证加密保存在你自己的电脑上，界面只显示打码邮箱。
 
 > [!IMPORTANT]
-> 额度数字全部实时读取自 ChatGPT 官方。**没检测就显示"待检测"，查不到就显示"查询失败"，绝不编造。**
+> 生图额度读取自 ChatGPT Web 能力检测。ChatGPT/Codex 订阅额度显示为资格和 endpoint 状态，官方未公开剩余额度接口时显示“不可读取”，绝不编造。
 
 ---
 
@@ -42,7 +47,7 @@
 打开 Magpie，点顶部 **「插件」** → 切到 **「发现」** → 在最底部的输入框里填入仓库地址：
 
 ```
-https://github.com/yang0/magpie-gptfree
+https://github.com/Yeats33/magpie-openai-pool
 ```
 
 点右边的 **「安装」**，稍等几秒搞定。
@@ -50,17 +55,17 @@ https://github.com/yang0/magpie-gptfree
 ![在 Magpie 插件页填入 GitHub 仓库地址一键安装](docs/images/install-plugin.jpg)
 
 > [!TIP]
-> 简写 `github:yang0/magpie-gptfree` 同样可以被识别，填哪一个都行。
+> 简写 `github:Yeats33/magpie-openai-pool` 同样可以被识别。
 
 ### 第 2 步：导入账号
 
-安装后，点顶部 **「GPT号池」** 进入自己的号池页面 → **「批量导入」** 标签页：
+安装后，点顶部 **「OpenAI账号池」** 进入自己的号池页面 → **「批量导入」** 标签页：
 
 1. 点 **「选择 TXT 文件」**（或直接把文件拖进虚线框），文件内容会**自动填进下面的文本框**；
 2. 如果某几行格式不对，**就在文本框里直接改**——不用重新上传，改完点「检查账号格式」看预览；
 3. 勾选「跳过格式错误行，仅导入有效账号」（可选），填好代理（需要的话），点 **「导入并授权入池」**。
 
-![在 GPT号池页面选择 TXT 或直接粘贴账号后导入](docs/images/import-accounts.jpg)
+![在 OpenAI账号池页面选择 TXT 或直接粘贴账号后导入](docs/images/import-accounts.jpg)
 
 全程后台自动登录，**不启动浏览器、不弹网页**。成功的账号会**自动分别同步到 Magpie 的供应商列表**，不用再手动添加。
 
@@ -73,6 +78,8 @@ https://github.com/yang0/magpie-gptfree
 ---
 
 ## 支持的账号文本格式
+
+额度与官方能力边界详见 [`docs/openai-usage-boundaries.md`](docs/openai-usage-boundaries.md)。
 
 每行一条，分隔符 `----` 与 `---` 都认：
 
@@ -111,7 +118,7 @@ https://github.com/yang0/magpie-gptfree
 
 ## 常见问题
 
-**Q：装完点「GPT号池」没反应？**
+**Q：装完点「OpenAI账号池」没反应？**
 重启一次 Magpie 让它加载新插件，然后从顶部「插件」或左侧菜单进入。
 
 **Q：需要自己装 Python 吗？**
@@ -133,9 +140,9 @@ https://github.com/yang0/magpie-gptfree
 
 ## 关于供应商页面（Providers）
 
-- 在 **GPT号池** 导入账号后，插件会**自动把每个账号分别写进 Magpie 的供应商列表**，日常**不需要去「+ 添加供应商」**重复添加。
-- 供应商页里出现 **GPT号池** 是正常的（所有认证类插件都会显示在那里），不是重复项。
-- 在供应商页直接点 **GPT号池** 或「重新登录」，会**直接弹出系统文件选择框**：格式全对就直接批量入池；有格式错误行，会自动把文本预加载到左侧菜单「GPT号池」的可编辑文本框，让你改完再导。
+- 在 **OpenAI账号池** 导入账号后，插件会**自动把每个账号分别写进 Magpie 的供应商列表**，日常**不需要去「+ 添加供应商」**重复添加。
+- 供应商页里出现 **OpenAI账号池** 是正常的（所有认证类插件都会显示在那里），不是重复项。
+- 在供应商页直接点 **OpenAI账号池** 或「重新登录」，会**直接弹出系统文件选择框**：格式全对就直接批量入池；有格式错误行，会自动把文本预加载到左侧菜单「OpenAI账号池」的可编辑文本框，让你改完再导。
 
 ---
 
@@ -146,3 +153,11 @@ https://github.com/yang0/magpie-gptfree
 本项目尚未经过真实账号的完整端到端验收，请自行评估使用风险。
 
 MIT License.
+
+### Compatibility names
+
+Existing installations may still contain the legacy provider ID
+`gptfree-pool`, exported names `GPTFreePoolPlugin` and `GPTFreeGuiPlugin`, or
+environment variables beginning with `MAGPIE_GPTFREE_`. They remain accepted
+only as migration aliases. New installs and all user-facing labels use
+`magpie-openai-pool` and `OpenAI账号池`.

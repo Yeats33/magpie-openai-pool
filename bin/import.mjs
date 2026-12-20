@@ -3,11 +3,11 @@ import { runBatch } from "../lib/importer.mjs";
 
 const args = process.argv.slice(2);
 const showHelp = () => {
-  console.log(`Magpie GPTFree standalone batch importer
+  console.log(`Magpie OpenAI account-pool batch importer
 
 用法：
-  npx magpie-gptfree --file accounts.txt --dry-run
-  npx magpie-gptfree --file accounts.txt --i-own-these-accounts --mode pool
+  npx magpie-openai-pool --file accounts.txt --dry-run
+  npx magpie-openai-pool --file accounts.txt --i-own-these-accounts --mode pool
   node bin/import.mjs --file accounts.txt --i-own-these-accounts
 
 可选：

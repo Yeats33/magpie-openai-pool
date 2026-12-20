@@ -1,6 +1,10 @@
-# Third-party authentication & image generation sources
+# Third-party authentication and image-generation sources
 
-The user asked that GPTFree use the same HTTP password/TOTP authentication
+This repository is a second-party development based on
+[`yang0/magpie-gptfree`](https://github.com/yang0/magpie-gptfree). The upstream
+MIT license and attribution remain applicable.
+
+The original implementation used the same HTTP password/TOTP authentication
 approach as their [chatgpt2api-dsh](https://github.com/yang0/chatgpt2api-dsh),
 and free-account ChatGPT Web `picture_v2` image generation flow adapted from
 `chatgpt2api-native`.
@@ -20,5 +24,6 @@ and free-account ChatGPT Web `picture_v2` image generation flow adapted from
 
 The imported auth worker requests **Platform OAuth** (`platform.openai.com`);
 tokens are not guaranteed to authenticate the separate Codex backend or
-ChatGPT Web endpoints. GPTFree verifies Codex access before admitting a token
-to its pool, and handles `401` reauthentication and `429`/`5xx` failover cleanly.
+ChatGPT Web endpoints. The OpenAI account pool verifies Codex access before
+admitting a token to its pool, and handles `401` reauthentication and
+`429`/`5xx` failover cleanly.

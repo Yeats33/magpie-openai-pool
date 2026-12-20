@@ -52,7 +52,7 @@ test("token capability detection separates Platform Web tokens from Codex tokens
   assert.equal(isCodexToken("opaque-token"), true);
 });
 
-test("discoverPoolModels includes verified Web text models for Platform OAuth accounts", async () => {
+test("discoverPoolModels excludes image-only Web accounts from text models", async () => {
   const pTok = platformJwt();
   const fetcher = async (url) => {
     assert.equal(String(url), `${CODEX_BASE}/models?client_version=0.118.0`);
@@ -72,13 +72,7 @@ test("discoverPoolModels includes verified Web text models for Platform OAuth ac
     fetcher,
   });
 
-  assert.equal(models["gpt-6-luna"].api.npm, "@ai-sdk/openai");
-  assert.equal(models["gpt-5.6-luna"].api.npm, "@ai-sdk/openai");
-  assert.equal(models["gpt-5.6-terra"].api.npm, "@ai-sdk/openai");
-  assert.equal(models["gpt-5-6"].api.npm, "@ai-sdk/openai");
-  assert.equal(models["auto"].api.npm, "@ai-sdk/openai");
-  assert.equal(models["gpt-image-2.6"].api.npm, "@ai-sdk/openai-compatible");
-  assert.equal("gpt-5.6-luna-wm" in models, false);
+  assert.deepEqual(models, {});
 });
 
 test("extractWebTextRequest parses instructions, multi-turn items, tool calls, and reasoning", () => {
@@ -111,7 +105,7 @@ test("extractWebTextRequest parses instructions, multi-turn items, tool calls, a
   assert.throws(() => extractWebTextRequest(JSON.stringify({ model: "gpt-6-luna", input: "   " })), /at least one/);
 });
 
-test("poolFetch routes Platform Web accounts away from /codex/responses and formats Responses SSE", async () => {
+test("poolFetch refuses image-only Web accounts on /codex/responses", async () => {
   clearTextCooldowns();
   const pTok = platformJwt(3600, "luna@example.com");
   let codexCalled = false;
@@ -130,28 +124,14 @@ test("poolFetch routes Platform Web accounts away from /codex/responses and form
       codexCalled = true;
       throw new Error("Codex /responses must not be hit for Platform OAuth accounts");
     },
-    webTextRunner: async (payload, { onDelta }) => {
-      assert.equal(payload.access_token, pTok);
-      assert.equal(payload.model, "gpt-6-luna");
-      assert.deepEqual(payload.messages, [
-        { role: "system", content: "Concise" },
-        { role: "user", content: "2+2?" },
-      ]);
-      onDelta?.("4");
-      onDelta?.("!");
-      return { ok: true, text: "4!" };
+    webTextRunner: async () => {
+      throw new Error("image-only accounts must not reach text worker");
     },
   });
 
   assert.equal(codexCalled, false);
-  assert.equal(res.status, 200);
-  assert.match(res.headers.get("content-type") || "", /text\/event-stream/);
-  const sse = await res.text();
-  assert.match(sse, /event: response\.created/);
-  assert.match(sse, /"delta":"4"/);
-  assert.match(sse, /"delta":"!"/);
-  assert.match(sse, /event: response\.completed/);
-  assert.match(sse, /"text":"4!"/);
+  assert.equal(res.status, 503);
+  assert.match(await res.text(), /免费账号仅支持生图/);
 });
 
 test("executeWebTextGeneration handles 401 reauth, 429 failover, and non-streaming JSON responses", async () => {
@@ -210,7 +190,7 @@ test("executeWebTextGeneration handles 401 reauth, 429 failover, and non-streami
   clearTextCooldowns();
 });
 
-test("poolFetch switches to Web text if reauth produces a Platform token and runWebTextWorker validates missing token / abort", async () => {
+test("image-only Web tokens stay out of the Codex route and text worker validates input", async () => {
   clearTextCooldowns();
   const oldCodex = codexJwt(3600, "acct_old");
   const renewedPlatform = platformJwt(3600, "migrated@example.com");

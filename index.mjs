@@ -1,7 +1,7 @@
 /**
- * Standalone Magpie GUI and token-pool providers (GPT号池).
+ * Standalone Magpie GUI and token-pool providers (OpenAI账号池).
  * GUI entry runs in the plugin-host and serves its own sandboxed page.
- * Primary import & management live in the left-sidebar page (GPT号池).
+ * Primary import and management live in the left-sidebar page (OpenAI账号池).
  */
 import { CODEX_BASE, discoverPoolModels, poolFetch } from "./lib/codex-pool.mjs";
 import { GUI_PORT, startGuiServer } from "./lib/gui-service.mjs";
@@ -33,24 +33,24 @@ function slotFromAuth(auth) {
   return typeof slot === "string" && /^s[0-9a-f]{6,16}$/i.test(slot) ? slot : "";
 }
 
-export const GPTFreeGuiPlugin = async (ctx, options) => {
+export const OpenAIPoolGuiPlugin = async (ctx, options) => {
   const raw = options?.port ?? GUI_PORT;
   const port = Number(raw);
   if (!Number.isSafeInteger(port) || port < 1 || port > 65535)
-    throw new Error("GPT号池 GUI: invalid service port");
+    throw new Error("OpenAI账号池 GUI: invalid service port");
   const connection = ensurePoolConnector(ctx) || createPoolConnector(ctx.client);
   // The GUI port is normally held by the previous host, which is still
   // shutting down: a host restart overlaps the two for a moment.
   // startGuiServer waits for the port, so the plugin load does not: the
   // pool's provider side needs no GUI service and its models hook must
-  // register at once ("GPT号池 has no endpoint configured" otherwise).
+  // register at once ("OpenAI账号池 has no endpoint configured" otherwise).
   startGuiServer({ port, onPoolChange: () => connection.sync() }).catch(async (error) => {
-    const message = "GPT号池 GUI service could not start (" +
+    const message = "OpenAI账号池 GUI service could not start (" +
       String(error?.message || error) + "); the pool provider stays available, " +
       "the sidebar page is unavailable until the plugin host restarts";
     try {
       await ctx?.client?.app?.log?.({
-        body: { service: "gptfree", level: "warn", message },
+        body: { service: "openai-pool", level: "warn", message },
       });
     } catch {
       // A log that cannot be written must not stop the plugin from loading.
@@ -62,7 +62,7 @@ export const GPTFreeGuiPlugin = async (ctx, options) => {
     await connection.sync();
   } catch {
     await ctx.client.app.log({
-      body: { service: "gptfree", level: "warn",
+      body: { service: "openai-pool", level: "warn",
         message: "Could not restore local account-pool state; inspect GUI pool storage" },
     }).catch(() => {});
   }
@@ -74,17 +74,18 @@ export const GPTFreeGuiPlugin = async (ctx, options) => {
  * Every admitted vault account is synchronized to its own Magpie Providers
  * account row, allowing individual selection, preferred routing, and failover.
  */
-export const GPTFreePoolPlugin = async (ctx = {}) => {
+export const OpenAIPoolPlugin = async (ctx = {}) => {
   const connector = ensurePoolConnector(ctx);
   return {
     config: async (cfg) => {
       cfg.provider ??= {};
       cfg.provider[POOL_PROVIDER] ??= {
-        name: "GPT号池",
+        name: "OpenAI账号池",
         npm: "@ai-sdk/openai",
         api: CODEX_BASE,
         models: {},
       };
+      cfg.provider["gptfree-pool"] ??= cfg.provider[POOL_PROVIDER];
     },
     auth: {
       provider: POOL_PROVIDER,
@@ -125,3 +126,6 @@ export const GPTFreePoolPlugin = async (ctx = {}) => {
     },
   };
 };
+
+export const GPTFreeGuiPlugin = OpenAIPoolGuiPlugin;
+export const GPTFreePoolPlugin = OpenAIPoolPlugin;
