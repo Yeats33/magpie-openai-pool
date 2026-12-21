@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.0
+
+- Show ordered Mihomo groups with one primary and three backups. Reserve their individual listeners for the group.
+- Show proxy occupancy and reject a fourth Codex account when saving through the plugin.
+
 ## 0.12.0
 
 - Added searchable per-account Mihomo exits with dedicated loopback listeners and local health snapshots.

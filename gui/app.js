@@ -472,13 +472,15 @@
       : "无法读取官方 Provider，请检查 Magpie 网关和配置文件。";
     $("officialProviderNote").textContent = view?.modelOverrides
       ? `${view.modelOverrides} 条 Codex 模型规则优先于账号设置。`
-      : "选择「直连」可固定主号直连。其他账号可逐个绑定不同的代理。";
-    const nodes = view?.clash?.nodes || [];
+      : `主号可固定直连。每个代理出口最多绑定 ${view?.exitLimit || 3} 个账号，主备组按一个出口计。`;
+    const nodes = (view?.clash?.nodes || []).filter(node => !node.reserved);
+    const available = option => !option.reserved && option.used < view.exitLimit;
     const ready = nodes.filter(node => node.ready);
     const filter = $("clashSearch").value.trim().toLowerCase();
     const visible = new Set(nodes.filter(node => node.label.toLowerCase().includes(filter)));
     const sorted = [...nodes].sort((left, right) =>
-      Number(right.ready) - Number(left.ready) || left.label.localeCompare(right.label, "zh"));
+      Number(right.ready) - Number(left.ready) || Number(!!right.fallback) - Number(!!left.fallback) ||
+      left.label.localeCompare(right.label, "zh"));
     $("clashSearch").disabled = !nodes.length;
     $("clashState").textContent = !view?.clash?.at ? "未读取到本机节点列表"
       : view.clash.stale ? "节点状态已过期，暂停新绑定"
@@ -489,7 +491,7 @@
       ["启用 / 列表", `${enabled.length} / ${accounts.length}`],
       ["指定直连", accounts.filter(account => account.choice === "direct").length],
       ["指定代理", accounts.filter(account => account.choice && account.choice !== "direct").length],
-      ["可选代理", view.choices.length + ready.length],
+      ["可选代理", [...view.choices, ...ready].filter(available).length],
     ]) {
       const stat = el("div", "official-provider-stat");
       stat.append(el("strong", "", value), el("span", "", label));
@@ -511,22 +513,27 @@
         `${window.name} 剩余 ${window.remaining == null ? "—" : window.remaining + "%"}`).join(" · ");
       info.append(el("div", "muted tiny", (quota || "暂无额度缓存") + (account.error ? " · 上次读取异常" : "")));
       const result = exitTests.get(revision);
-      const shared = accounts.some(other => other !== account && other.route === account.route);
+      const current = [...view.choices, ...(view.clash?.nodes || [])].find(option => option.value === account.choice);
+      if (current) info.append(el("div", "muted tiny", `已绑定 ${current.used} / ${view.exitLimit} 个账号`));
       const duplicate = result?.ip && accounts.some(other =>
-        other !== account && exitTests.get(other.revision)?.ip === result.ip);
+        other !== account && (!current || other.route !== account.route) && exitTests.get(other.revision)?.ip === result.ip);
       if (result) info.append(el("div", result.ip ? "tiny" : "exit-warning", result.ip
         ? `${result.ip} · ${result.loc} · ${result.ms} ms · ${new Date(result.at).toLocaleTimeString()}`
         : result.error));
-      if (duplicate || shared) info.append(el("div", "exit-warning",
-        duplicate ? "与其他账号实测 IP 相同" : "与其他账号使用相同出口配置"));
+      if (duplicate) info.append(el("div", "exit-warning", "与其他账号实测 IP 相同"));
       const actions = el("div", "exit-actions");
       const select = el("select");
       select.setAttribute("aria-label", `${email} ${plan} 出口`);
       select.add(new Option("继承默认", ""));
       select.add(new Option("直连", "direct"));
-      for (const option of view.choices) select.add(new Option(option.label + " · " + option.value, option.value));
+      function exitOption(item, detail) {
+        const option = new Option(`${item.label}${detail} · ${item.used}/${view.exitLimit}`, item.value);
+        option.disabled = !available(item) || item.ready === false;
+        return option;
+      }
+      for (const option of view.choices) select.add(exitOption(option, " · " + option.value));
       const draft = exitDrafts.get(revision);
-      if (draft?.startsWith("mihomo:") && !ready.some(node => node.value === draft)) {
+      if (draft && draft !== "direct" && ![...ready, ...view.choices].some(node => node.value === draft && available(node))) {
         exitDrafts.delete(revision);
         info.append(el("div", "exit-warning", "所选节点已不可用，未保存此选择"));
       }
@@ -536,15 +543,13 @@
       for (const node of sorted) {
         if (!visible.has(node) && node.value !== chosen && node.value !== account.choice) continue;
         const detail = !node.ready ? " · 不可用" : node.delay ? ` · ${node.delay} ms` : " · 未测速";
-        const option = new Option(node.label + detail, node.value);
-        option.disabled = !node.ready;
-        group.append(option);
+        group.append(exitOption(node, detail));
       }
       if (group.childElementCount) select.append(group);
-      if (account.choice === "custom") {
-        const current = new Option(label + "（保留）", "custom");
-        current.disabled = true;
-        select.add(current);
+      if (account.choice === "custom" || current?.reserved && account.choice.startsWith("mihomo:")) {
+        const retained = new Option(label + "（保留）", account.choice);
+        retained.disabled = true;
+        select.add(retained);
       }
       select.value = chosen;
       select.disabled = !editable;

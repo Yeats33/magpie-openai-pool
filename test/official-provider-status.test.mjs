@@ -166,6 +166,40 @@ test("Mihomo bindings use only current independent listeners and preserve other 
   assert.deepEqual(host.traces, ["http://127.0.0.1:25011"]);
 });
 
+test("a fallback exit reserves its members and refuses a fourth assignment even from a stale page", async context => {
+  const host = await fixture(context);
+  host.rows.push(...["third", "fourth"].map(pin => ({ ...host.rows[1], pin, user: pin + "@example.org" })));
+  const node = { id: "0123456789abcdefabcd", port: 25011, label: "JP", ready: true, fallback: true };
+  const member = { ...node, id: "1123456789abcdefabcd", port: 25012, fallback: false, reserved: true };
+  await writeFile(join(host.root, "exits.json"), JSON.stringify({ at: Date.now(), nodes: [node, member] }));
+  const provider = createOfficialProvider({ ...host.options, listening: async () => true });
+  const { accounts, clash } = await provider.read();
+  const choice = clash.nodes[0].value;
+  assert.equal(clash.nodes[0].fallback, true);
+  await assert.rejects(provider.manage("save", { ...accounts[0], choice: clash.nodes[1].value }), /保留/);
+  for (const account of accounts.slice(0, 3)) await provider.manage("save", { ...account, choice });
+  assert.equal((await provider.read()).clash.nodes[0].used, 3);
+  const before = await readFile(host.file);
+  await assert.rejects(provider.manage("save", { ...accounts[3], choice }), /出口已满/);
+  assert.deepEqual(await readFile(host.file), before);
+  await provider.manage("save", { ...(await provider.read()).accounts[1], choice: "direct" });
+  await provider.manage("save", { ...accounts[3], choice });
+  assert.equal((await provider.read()).clash.nodes[0].used, 3);
+});
+
+test("the cap also applies to saved and inherited proxies", async context => {
+  const host = await fixture(context);
+  host.rows.push(...["third", "fourth"].map(pin => ({ ...host.rows[1], pin, user: pin + "@example.org" })));
+  host.provider.proxy = "@test";
+  host.provider.accountProxies[host.rows[3].user] = "direct";
+  await host.write();
+  const view = await host.read();
+  assert.equal(view.choices[0].used, 3);
+  for (const choice of ["", "@test"]) {
+    await assert.rejects(host.manage("save", { ...view.accounts[3], choice }), /出口已满/);
+  }
+});
+
 test("lifetime usage matches exact Codex workspaces and keeps encrypted snapshots after deletion", async context => {
   const host = await fixture(context);
   const totals = { provider: "codex", account: host.email.toUpperCase(), input: 20, output: 5, cache_read: 13,

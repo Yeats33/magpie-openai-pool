@@ -55,6 +55,7 @@ def render(config, providers):
     listeners = config.setdefault("listeners", [])
     groups = config.setdefault("proxy-groups", [])
     occupied = {item["name"] for item in listeners + groups}
+    assigned = {int(item["port"]) for item in listeners if item["name"].startswith(("mp-exit-", "mp-ha-"))}
     port = max([24999] + [int(item["port"]) for item in listeners if item["name"].startswith("mp-exit-")])
     for key, source, node in sorted(nodes(providers)):
         if key in occupied:
@@ -63,6 +64,8 @@ def render(config, providers):
             port += 1
             if port >= 26000:
                 raise ValueError("No free Mihomo exit ports")
+            if port in assigned:
+                continue
             try:
                 with socket.socket() as check:
                     check.bind(("127.0.0.1", port))
@@ -106,6 +109,30 @@ def catalog(config, providers, proxies, ports):
         result.append({"id": key[8:], "port": port, "label": label[:80],
                        "ready": bool(valid and node.get("alive") is not False),
                        "delay": delay if delay else None})
+    singles = {"mp-exit-" + item["id"]: item for item in result}
+    for item in config.get("listeners", []):
+        key = item["name"]
+        match = re.fullmatch(r"mp-ha-([A-Z]{2})-(\d{2})", key)
+        if not match:
+            continue
+        group = proxies.get(key, {})
+        members = group.get("all") or []
+        if (group.get("type") != "Fallback" or len(members) != 4 or len(set(members)) != 4 or
+                not all(member in singles for member in members) or
+                item.get("proxy") != key or item.get("listen") != "127.0.0.1" or item.get("type") != "http"):
+            continue
+        for member in members:
+            singles[member]["reserved"] = True
+        current = group.get("now")
+        selected = proxies.get(current, {})
+        history = (selected.get("extra") or {}).get(group.get("testUrl"), {}).get("history") or []
+        delay = history[-1].get("delay") if history else None
+        slot = members.index(current) if current in members else -1
+        active = "主" if slot == 0 else f"备{slot}" if slot > 0 else "未知"
+        result.append({"id": hashlib.sha256(key.encode()).hexdigest()[:20], "port": item["port"],
+                       "label": f"{match[1]} {match[2]} · 1 主 3 备 · {active}", "fallback": True,
+                       "ready": bool(item["port"] in ports and slot >= 0 and delay and
+                                     singles[current]["ready"]), "delay": delay or None})
     return {"at": int(time.time() * 1000), "nodes": result}
 
 
