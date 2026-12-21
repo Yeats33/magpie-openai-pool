@@ -587,10 +587,23 @@
       };
       test.onclick = () => runExit("test", [account]);
       actions.append(select, save, test, markButton(account));
+      if (account.enabled) {
+        const movable = view.accounts.filter(item => item.enabled);
+        const rank = movable.indexOf(account);
+        for (const [direction, text, to] of [["up", "上移", rank - 1], ["down", "下移", rank + 1]]) {
+          const button = el("button", "btn secondary small", text);
+          const changesLogin = !view.loginFixed && (rank === 0 || to === 0);
+          button.disabled = !view.canOrder || !movable[to] || changesLogin;
+          if (changesLogin && movable[to]) button.title = "请先在 Magpie 固定当前 Codex 登录账号";
+          button.onclick = () => runExit("order", [], { id: account.id, direction });
+          actions.append(button);
+        }
+      }
       if (account.proLite && account.enabled) {
         const reserve = el("button", "btn secondary small", "移至启用账号末位");
-        reserve.disabled = !view.canOrder || !view.accounts.some(item => item.enabled && item.order > account.order);
-        reserve.onclick = () => runExit("order", [], account.id);
+        reserve.disabled = !view.canOrder || (!view.loginFixed && account.order === 1) ||
+          !view.accounts.some(item => item.enabled && item.order > account.order);
+        reserve.onclick = () => runExit("order", [], { id: account.id });
         actions.append(reserve);
       }
       row.append(info, actions);
@@ -616,7 +629,7 @@
         status.textContent = "正在保存官方调度设置…";
         await api("official-provider/" + action, {
           revision: officialView.routingRevision,
-          ...(action === "routing" ? { routing: $("officialRouting").value } : { id: value }),
+          ...(action === "routing" ? { routing: $("officialRouting").value } : value),
         });
       }
       for (const [index, account] of accounts.entries()) {
@@ -640,7 +653,7 @@
         test: `已检测 ${accounts.length} 个出口，失败 ${failures} 个。`,
         save: "已保存账号出口。",
         routing: "已保存官方 Codex 调度策略。",
-        order: "已将该 Pro Lite 账号移至启用账号末位。",
+        order: value?.direction ? "已调整启用账号顺序。" : "已将该 Pro Lite 账号移至启用账号末位。",
         read: activeTab === "graveyard" ? "已读取墓场记录。" : "已重读配置和缓存。",
         retire: "已移入账号墓场，官方启停状态保持不变。",
         restore: "已撤销失效标记，官方启停状态保持不变。",

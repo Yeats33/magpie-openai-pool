@@ -122,6 +122,37 @@ test("official route and arrange preserve disabled slots, exact workspace names,
   assert.equal(host.calls.every(path => ["accounts?provider=codex", "quotas?kept=1&holds=0"].includes(path)), true);
 });
 
+test("manual up and down exchange enabled neighbors across disabled slots and preserve the fixed login", async context => {
+  const host = await routingFixture(context);
+  host.current.keepLogin = true;
+  host.current.keepLoginAs = host.logins[0].user;
+  const original = await host.read();
+  assert.equal(original.loginFixed, true);
+  const ids = original.accounts.map(row => row.id);
+  const input = { id: ids[3], direction: "up", revision: original.routingRevision };
+  await host.manage("order", input);
+  const moved = await host.read();
+  assert.deepEqual(moved.accounts.map(row => row.id), [ids[0], ids[3], ids[2], ids[1], ids[4], ids[5]]);
+  await assert.rejects(host.manage("order", input), /变化/);
+  await host.manage("order", { ...input, direction: "down", revision: moved.routingRevision });
+  const restored = await host.read();
+  assert.deepEqual(restored.accounts.map(row => row.id), ids);
+  await host.manage("order", { id: ids[0], direction: "down", revision: restored.routingRevision });
+  assert.equal(host.current.account.logins[1].active, true);
+  assert.equal(host.requests.length, 3);
+  assert.ok(host.requests.every(([path, body]) => path === "/api/provider/arrange" && body.id === "codex"));
+});
+
+test("manual order rejects invalid directions, disabled targets, boundary moves and login changes", async context => {
+  const host = await routingFixture(context);
+  const { accounts, routingRevision: revision } = await host.read();
+  for (const [index, direction] of [[0, "up"], [4, "down"], [2, "down"], [1, "left"], [1, null], [1, {}]])
+    await assert.rejects(host.manage("order", { id: accounts[index].id, direction, revision }), /官方账号/);
+  for (const [index, direction] of [[0, "down"], [1, "up"]])
+    await assert.rejects(host.manage("order", { id: accounts[index].id, direction, revision }), /固定当前/);
+  assert.deepEqual(host.requests, []);
+});
+
 test("scheduling rejects stale or incomplete lists, unsupported actions and unsafe sign-in changes", async context => {
   const host = await routingFixture(context);
   const view = await host.read();
