@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createOfficialProvider } from "../lib/official-provider-status.mjs";
+import { codexProvider, routings } from "../lib/official-provider-order.mjs";
 import { listPool, pauseNonFree, upsertPool } from "../lib/pool-vault.mjs";
 import { traceExit } from "../lib/trace-exit.mjs";
 import { readMihomo } from "../lib/mihomo.mjs";
@@ -28,6 +30,7 @@ async function fixture(context) {
   await write();
   const calls = [], traces = [];
   const options = {
+    web: async () => null,
     root, vault: root, catalog: () => readMihomo(join(root, "exits.json")),
     query: async path => {
       calls.push(path);
@@ -41,6 +44,140 @@ async function fixture(context) {
   };
   return { ...createOfficialProvider(options), root, file, rows, calls, traces, provider, email, config, write, options };
 }
+
+async function routingFixture(context) {
+  const host = await fixture(context);
+  const [disabled, team] = host.rows;
+  const lite = { ...team, user: "Lite@example.org", pin: "pro-pin", plan: "Pro Lite" };
+  const plus = { ...team, user: "plus@example.org", pin: "plus-pin", plan: "plus" };
+  const last = { ...disabled, user: "off@example.org", pin: "off-pin" };
+  const more = { ...team, user: "other@example.org", pin: "other-pin" };
+  host.rows.push(plus, lite, last, more);
+  const logins = [team, lite, disabled, plus, more, last].map(({ user, plan, on }, index) =>
+    ({ user, plan, on, active: index === 0 }));
+  const current = { id: "codex", routing: "pace", account: { agent: "codex", logins } };
+  const requests = [];
+  const server = createServer(async (request, response) => {
+    let text = "";
+    for await (const chunk of request) text += chunk;
+    const body = text && JSON.parse(text);
+    response.setHeader("Content-Type", "application/json");
+    if (request.headers.cookie !== `magpie_web_${server.address().port}=fixture-web-key-1234`) {
+      response.writeHead(403).end();
+      return;
+    }
+    if (request.method === "POST") {
+      requests.push([request.url, body]);
+      if (current.refuse) {
+        response.writeHead(409).end("private-provider-error");
+        return;
+      }
+      if (request.url === "/api/provider/route") current.routing = body.routing;
+      if (request.url === "/api/provider/arrange" && !current.ignore)
+        current.account.logins = body.accountOrder.map(user => logins.find(login => login.user === user));
+      if (current.switchLogin) current.account.logins[0].active = false;
+    } else if (request.url !== "/api/providers") {
+      response.writeHead(404).end();
+      return;
+    }
+    response.end(JSON.stringify({ providers: [{ id: "other" }, current] }));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  context.after(() => server.close());
+  const env = { MAGPIE_WEB_KEY: "fixture-web-key-1234", MAGPIE_WEB_ADDR: `127.0.0.1:${server.address().port}` };
+  const web = (action, fields) => codexProvider(action, fields, env);
+  return { ...host, ...createOfficialProvider({ ...host.options, web }), current, requests, env, logins };
+}
+
+test("official route and arrange preserve disabled slots, exact workspace names, credentials and exits", async context => {
+  const host = await routingFixture(context);
+  const file = join(host.root, "logins.json");
+  await writeFile(file, "opaque OAuth data");
+  const original = await readFile(host.file);
+  const initial = await host.read();
+  assert.equal(initial.provider.routing, "pace");
+  assert.equal(initial.canOrder, true);
+  assert.deepEqual(initial.accounts.map(row => row.order), [1, 2, 3, 4, 5, 6]);
+  assert.doesNotMatch(JSON.stringify(initial), /sampleperson|Lite@|pro-pin|fixture-web-key/);
+  await host.manage("routing", { routing: "order", revision: initial.routingRevision });
+  const view = await host.read();
+  assert.equal(view.provider.routing, "order");
+  const target = view.accounts[1];
+  assert.equal(target.proLite, true);
+  await host.manage("order", { id: target.id, revision: view.routingRevision, accountOrder: ["ignored"] });
+  const after = await host.read();
+  assert.deepEqual(after.accounts.map(row => row.id), [0, 3, 2, 4, 1, 5].map(index => view.accounts[index].id));
+  await host.manage("order", { id: target.id, revision: after.routingRevision });
+  await host.manage("routing", { routing: "smart", revision: after.routingRevision });
+  assert.equal((await host.read()).provider.routing, "smart");
+  assert.deepEqual(host.requests, [
+    ["/api/provider/route", { id: "codex", routing: "order" }],
+    ["/api/provider/arrange", { id: "codex", accountOrder: [
+      `${host.email} · Team`, "plus@example.org", host.email, "other@example.org", "Lite@example.org", "off@example.org",
+    ] }],
+    ["/api/provider/route", { id: "codex", routing: "" }],
+  ]);
+  assert.deepEqual(await readFile(host.file), original);
+  assert.equal(await readFile(file, "utf8"), "opaque OAuth data");
+  assert.equal(host.calls.every(path => ["accounts?provider=codex", "quotas?kept=1&holds=0"].includes(path)), true);
+});
+
+test("scheduling rejects stale or incomplete lists, unsupported actions and unsafe sign-in changes", async context => {
+  const host = await routingFixture(context);
+  const view = await host.read();
+  const revision = view.routingRevision;
+  const id = view.accounts[1].id;
+  await assert.rejects(host.manage("routing", { routing: "order" }), /变化/);
+  for (const routing of ["unsupported", null, {}, "", undefined])
+    await assert.rejects(host.manage("routing", { routing, revision }), /不支持/);
+  for (const account of [view.accounts[0], view.accounts[2]])
+    await assert.rejects(host.manage("order", { id: account.id, revision }), /启用的 Pro Lite/);
+  host.rows[2].on = false;
+  await assert.rejects(host.manage("order", { id, revision }), /变化/);
+  host.rows[2].on = true;
+  host.logins.push(host.logins[0]);
+  assert.equal((await host.read()).canOrder, false);
+  await assert.rejects(host.manage("order", { id, revision }), /变化|无法唯一匹配/);
+  host.logins.pop();
+  host.logins[0].active = false;
+  host.logins[1].active = true;
+  const active = await host.read();
+  assert.equal(active.accounts[0].id, id);
+  await assert.rejects(host.manage("order", { id, revision: active.routingRevision }), /固定当前/);
+  assert.deepEqual(host.requests, []);
+  host.current.keepLogin = true;
+  host.current.keepLoginAs = host.logins[1].user;
+  await host.manage("order", { id, revision: (await host.read()).routingRevision });
+  assert.equal(host.requests.length, 1);
+});
+
+test("missing, remote, refused and unconfirmed Web operations fail safely without a file fallback", async context => {
+  const host = await routingFixture(context);
+  const original = await readFile(host.file);
+  const view = await host.read();
+  const input = { id: view.accounts[1].id, revision: view.routingRevision };
+  host.current.refuse = true;
+  await assert.rejects(host.manage("order", input), /^Error: 官方调度操作失败，请重新读取并核对结果$/);
+  host.current.refuse = false;
+  host.current.ignore = true;
+  await assert.rejects(host.manage("order", input), /顺序未确认/);
+  host.current.ignore = false;
+  host.current.switchLogin = true;
+  await assert.rejects(host.manage("order", input), /顺序未确认/);
+  host.env.MAGPIE_WEB_ADDR = "https://example.invalid";
+  await assert.rejects(host.manage("order", input), /接口不可用/);
+  delete host.env.MAGPIE_WEB_KEY;
+  assert.equal((await host.read()).routingRevision, null);
+  await assert.rejects(host.manage("routing", { ...input, routing: "order" }), /接口不可用/);
+  assert.deepEqual(await readFile(host.file), original);
+  await assert.rejects(readFile(join(host.root, "logins.json")), { code: "ENOENT" });
+});
+
+test("GUI routing options match the built-in provider strategies", async () => {
+  const html = await readFile(new URL("../gui/dashboard.html", import.meta.url), "utf8");
+  const select = html.match(/<select id="officialRouting"[^>]*>(.*?)<\/select>/s)[1];
+  assert.deepEqual(Array.from(select.matchAll(/value="([^"]+)"/g), match => match[1]), routings);
+});
 
 test("reads cached quotas only, redacts secrets and tests saved exits explicitly", async context => {
   const host = await fixture(context);

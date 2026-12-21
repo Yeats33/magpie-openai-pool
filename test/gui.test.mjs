@@ -473,7 +473,13 @@ test("GUI supports explicit exit operations and rejects Codex imports", async ()
       assert.equal(response.status, 200);
       assert.equal(response.json.id, "fake");
     }
-    assert.deepEqual(calls, ["save", "test", "retire", "restore"]);
+    for (const action of ["routing", "order"]) {
+      const route = "official-provider/" + action;
+      assert.equal((await service.api(route, {}, { bearer: "invalid" })).status, 403);
+      assert.equal((await service.api(route, {}, { origin: "https://example.test" })).status, 403);
+      assert.equal((await service.api(route, { id: "fake" })).status, 200);
+    }
+    assert.deepEqual(calls, ["save", "test", "retire", "restore", "routing", "order"]);
   } finally { await service.close(); }
 });
 

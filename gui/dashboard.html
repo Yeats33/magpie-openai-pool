@@ -41,6 +41,28 @@
             </div>
           </div>
           <div id="officialProviderStats" class="official-provider-stats"></div>
+          <div id="officialScheduling" class="clash-bar">
+            <div>
+              <strong>官方账号调度</strong>
+              <div class="muted tiny">按顺序使用时，排在末位的账号最后接手。其他策略仍按官方规则选取账号。</div>
+              <div id="routingState" class="muted tiny" role="status"></div>
+            </div>
+            <div class="exit-actions">
+              <select id="officialRouting" aria-label="官方 Codex 调度策略" disabled>
+                <option value="smart">额度优先 · smart</option>
+                <option value="order">按顺序使用 · order</option>
+                <option value="drain">逐个用尽 · drain</option>
+                <option value="pace-drain">到期前逐个用尽 · pace-drain</option>
+                <option value="rotate">轮流使用 · rotate</option>
+                <option value="usage">用量最少优先 · usage</option>
+                <option value="pace">到期前使用 · pace</option>
+                <option value="weight">按权重分配 · weight</option>
+                <option value="free">免费优先 · free</option>
+                <option value="fast">速度优先 · fast</option>
+              </select>
+              <button id="saveOfficialRouting" type="button" class="btn secondary small" disabled>保存调度策略</button>
+            </div>
+          </div>
           <div class="clash-bar">
             <div>
               <strong>Clash · Mihomo</strong>
