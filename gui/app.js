@@ -458,7 +458,18 @@
 
   function renderOfficialProvider({ officialProvider: view }) {
     if (exitBusy) return;
+    const routing = $("officialRouting");
+    const current = view?.provider?.routing;
+    if (view !== officialView) routing.value = current || "";
     officialView = view;
+    routing.disabled = !view?.routingRevision;
+    routing.onchange = () => {
+      $("saveOfficialRouting").disabled = routing.disabled || !routing.value || routing.value === current;
+    };
+    routing.onchange();
+    $("routingState").textContent = !view?.provider?.connected ? "调度信息不可用"
+      : `当前策略 · ${current}` + (!view.routingRevision ? " · 无法连接官方管理接口，仅可查看"
+        : !view.canOrder ? " · 账号列表无法唯一匹配，排序不可用" : "");
     renderGraveyard(view?.graveyard);
     const accounts = (view?.accounts || []).filter(account => !account.retired);
     const enabled = accounts.filter(account => account.enabled);
@@ -506,6 +517,7 @@
       const row = el("article", "exit-row");
       const info = el("div", "exit-details");
       const head = el("div", "official-provider-account-main");
+      if (account.order) head.append(el("span", "muted tiny", `#${account.order}`));
       head.append(el("strong", "", email), el("span", "pill neutral", plan),
         el("span", account.enabled ? "pill good" : "pill neutral", account.enabled ? "启用" : "停用"));
       info.append(head, el("div", "", `当前出口 · ${label}（${source}）`));
@@ -575,15 +587,35 @@
       };
       test.onclick = () => runExit("test", [account]);
       actions.append(select, save, test, markButton(account));
+      if (account.enabled) {
+        const movable = view.accounts.filter(item => item.enabled);
+        const rank = movable.indexOf(account);
+        for (const [direction, text, to] of [["up", "上移", rank - 1], ["down", "下移", rank + 1]]) {
+          const button = el("button", "btn secondary small", text);
+          const changesLogin = !view.loginFixed && (rank === 0 || to === 0);
+          button.disabled = !view.canOrder || !movable[to] || changesLogin;
+          if (changesLogin && movable[to]) button.title = "请先在 Magpie 固定当前 Codex 登录账号";
+          button.onclick = () => runExit("order", [], { id: account.id, direction });
+          actions.append(button);
+        }
+      }
+      if (account.proLite && account.enabled) {
+        const reserve = el("button", "btn secondary small", "移至启用账号末位");
+        reserve.disabled = !view.canOrder || (!view.loginFixed && account.order === 1) ||
+          !view.accounts.some(item => item.enabled && item.order > account.order);
+        reserve.onclick = () => runExit("order", [], { id: account.id });
+        actions.append(reserve);
+      }
       row.append(info, actions);
       if (!editable) row.append(el("span", "exit-warning", "账号或配置无法唯一匹配，请到 Magpie 核对"));
       list.append(row);
     }
   }
 
-  async function runExit(action, accounts, choice) {
+  async function runExit(action, accounts, value) {
     if (exitBusy) return;
     exitBusy = true;
+    $("officialScheduling").inert = true;
     const status = $(activeTab === "graveyard" ? "graveMessage" : "exitMessage");
     const list = $("officialProviderAccounts");
     list.inert = true;
@@ -591,12 +623,20 @@
     $("testAllExits").disabled = true;
     $("refreshOfficialProvider").disabled = true;
     let failures = 0;
+    let refreshed = officialView;
     try {
+      if (action === "routing" || action === "order") {
+        status.textContent = "正在保存官方调度设置…";
+        await api("official-provider/" + action, {
+          revision: officialView.routingRevision,
+          ...(action === "routing" ? { routing: $("officialRouting").value } : value),
+        });
+      }
       for (const [index, account] of accounts.entries()) {
         const { id, revision } = account;
         status.textContent = action === "test" ? `正在检测 ${index + 1} / ${accounts.length}…` : "正在保存…";
         try {
-          const result = await api("exit/" + action, { id, revision, choice });
+          const result = await api("exit/" + action, { id, revision, choice: value });
           if (action === "test") exitTests.set(revision, result);
           else exitDrafts.delete(revision);
         } catch (error) {
@@ -607,11 +647,13 @@
       }
       if (action !== "test") {
         if (activeTab === "graveyard") status.textContent = "正在读取 Magpie 历史用量…";
-        officialView = await api(activeTab === "graveyard" ? "official-provider?usage=1" : "official-provider");
+        refreshed = await api(activeTab === "graveyard" ? "official-provider?usage=1" : "official-provider");
       }
       status.textContent = {
         test: `已检测 ${accounts.length} 个出口，失败 ${failures} 个。`,
         save: "已保存账号出口。",
+        routing: "已保存官方 Codex 调度策略。",
+        order: value?.direction ? "已调整启用账号顺序。" : "已将该 Pro Lite 账号移至启用账号末位。",
         read: activeTab === "graveyard" ? "已读取墓场记录。" : "已重读配置和缓存。",
         retire: "已移入账号墓场，官方启停状态保持不变。",
         restore: "已撤销失效标记，官方启停状态保持不变。",
@@ -620,10 +662,11 @@
       status.textContent = error.message;
     } finally {
       exitBusy = false;
+      $("officialScheduling").inert = false;
       list.inert = false;
       $("graveList").inert = false;
       $("refreshOfficialProvider").disabled = false;
-      renderOfficialProvider({ officialProvider: officialView });
+      renderOfficialProvider({ officialProvider: refreshed });
     }
   }
 
@@ -1109,7 +1152,7 @@
       const data = await api("accounts");
       renderPoolView(data);
       renderStatsView(data);
-      if (!exitBusy) renderOfficialProvider(data);
+      if (!exitBusy && activeTab !== "exit") renderOfficialProvider(data);
       scheduleSweepFollowup(data.sweepRunning === true);
     } catch (err) {
       $("poolList").replaceChildren(el("p", "muted", "无法读取号池：" + err.message));
@@ -1132,7 +1175,7 @@
         archived: data.archived || [],
         officialProvider: data.officialProvider,
       });
-      if (!exitBusy) renderOfficialProvider(data);
+      if (!exitBusy && activeTab !== "exit") renderOfficialProvider(data);
     } catch (err) {
       $("statsMeta").textContent = "无法读取额度统计：" + err.message;
     }
@@ -1432,6 +1475,7 @@
       notice("文本框已清空，可以继续批量追加下一批账号到同一个号池");
     });
     $("refreshOfficialProvider").onclick = () => runExit("read", []);
+    $("saveOfficialRouting").onclick = () => runExit("routing", []);
     $("reloadGraveyard").onclick = () => runExit("read", []);
     $("clashSearch").oninput = () => renderOfficialProvider({ officialProvider: officialView });
     $("testAllExits").onclick = () => runExit("test", officialView.accounts.filter(item => item.enabled && item.editable && !item.retired));
@@ -1485,6 +1529,7 @@
     if (location.hash === "#action=manage-pool") tab("pool");
     else if (location.hash === "#action=stats") tab("stats");
     else if (location.hash === "#action=batch-import") { tab("import"); $("pasteAccounts").focus(); }
+    else runExit("read", []);
     updateLineCounter();
     setBusy(false);
     loadPendingDraft();

@@ -1,17 +1,15 @@
 [Unit]
 Description=Publish Mihomo exit status for Magpie
-After=mihomo.service
-Requisite=mihomo.service
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=oneshot
 User=mihomo
-WorkingDirectory=/var/lib/mihomo
-ExecStart=/usr/bin/python3 -I /usr/local/libexec/magpie-mihomo-exits.py publish config.yaml /var/lib/magpie-mihomo/exits.json
-ProtectSystem=strict
-ReadWritePaths=/var/lib/magpie-mihomo
+EnvironmentFile=/etc/magpie/mihomo-exits.env
+ExecStart=/usr/bin/python3 -I ${MAGPIE_EXITS_SCRIPT} publish ${MIHOMO_CONFIG_FILE} ${MAGPIE_MIHOMO_EXITS_FILE}
+ProtectSystem=full
 NoNewPrivileges=yes
 PrivateTmp=yes
-ProtectHome=yes
 IPAddressDeny=any
 IPAddressAllow=localhost

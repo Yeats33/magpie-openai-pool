@@ -8,16 +8,14 @@
   <script src="entry.js" defer></script>
   <style>
     body { font: 14px/1.65 system-ui,sans-serif; display:grid; place-content:center; min-height:80vh; text-align:center; }
-    .pulse { display:block; margin:0 auto 15px; width:25px; height:25px; border:2px solid #7775; border-top-color:#4796eb; border-radius:50%; animation:spin .9s linear infinite }
-    @keyframes spin { to { transform:rotate(360deg) } }
     p { color:var(--magpie-muted,GrayText) }
   </style>
 </head>
 <body>
   <main>
-    <span class="pulse" aria-hidden="true"></span>
+    <img src="chatgpt.png" alt="ChatGPT" width="42" height="42">
     <h2>OpenAI账号池</h2>
-    <p id="state">正在连接 OpenAI账号池 v0.13.0 本地安全服务…</p>
+    <p id="state">第三方插件 · 正在连接本地服务…</p>
   </main>
 </body>
 </html>

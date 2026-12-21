@@ -1,7 +1,7 @@
 {
   "name": "magpie-openai-pool",
-  "version": "0.13.1",
-  "description": "OpenAI 账号池：Magpie 官方 Codex 出口管理与免费生图插件",
+  "version": "0.14.0",
+  "description": "第三方 Magpie 插件，可管理 Codex 账号调度、出口和本地 Free 生图池",
   "type": "module",
   "main": "./index.mjs",
   "bin": {
@@ -16,13 +16,13 @@
     "tools/*.py",
     "tools/*.service",
     "tools/*.timer",
+    "tools/*.env.example",
     "!python/test_*.py",
     "!python/**/__pycache__/**",
     "!python/**/*.pyc",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE",
-    "icon.svg"
+    "LICENSE"
   ],
   "repository": {
     "type": "git",
@@ -35,7 +35,7 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "test:python": "python3 -m unittest discover -s python -p \"test_*.py\" -v",
-    "check": "node --check index.mjs && node --check lib/dsh-http-auth.mjs && node --check lib/chatgpt-web-image.mjs && node --check lib/chatgpt-web-text.mjs && node --check lib/pool-stats.mjs && node --check bin/import.mjs && node --check lib/importer.mjs && node --check lib/credentials.mjs && node --check lib/pool-vault.mjs && node --check lib/codex-pool.mjs && node --check lib/gui-service.mjs && node --check lib/trace-exit.mjs && node --check lib/official-provider-status.mjs && node --check gui/app.js && node --check gui/entry.js && node --check lib/pool-connection.mjs && node --check lib/native-file-dialog.mjs && node --check lib/provider-native-signin.mjs && node --check lib/pool-settings.mjs && node --check lib/quota-sweep.mjs && node --check lib/web-oauth.mjs"
+    "check": "node --check index.mjs && node --check lib/dsh-http-auth.mjs && node --check lib/chatgpt-web-image.mjs && node --check lib/chatgpt-web-text.mjs && node --check lib/pool-stats.mjs && node --check bin/import.mjs && node --check lib/importer.mjs && node --check lib/credentials.mjs && node --check lib/pool-vault.mjs && node --check lib/codex-pool.mjs && node --check lib/gui-service.mjs && node --check lib/trace-exit.mjs && node --check lib/official-provider-status.mjs && node --check lib/official-provider-order.mjs && node --check gui/app.js && node --check gui/entry.js && node --check lib/pool-connection.mjs && node --check lib/native-file-dialog.mjs && node --check lib/provider-native-signin.mjs && node --check lib/pool-settings.mjs && node --check lib/quota-sweep.mjs && node --check lib/web-oauth.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -54,7 +54,7 @@
   "license": "MIT",
   "magpie": {
     "name": "OpenAI账号池",
-    "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiBmaWxsPSJub25lIj4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iYmciIHgxPSI4IiB5MT0iNiIgeDI9IjU2IiB5Mj0iNTgiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iIzE0Qjg4QSIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjU1JSIgc3RvcC1jb2xvcj0iIzBFOTQ3MiIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEwMCUiIHN0b3AtY29sb3I9IiMwOTZCNTciLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9InJpbmciIHgxPSIxNSIgeTE9IjE1IiB4Mj0iNDkiIHkyPSI0OSIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjRkZGRkZGIiBzdG9wLW9wYWNpdHk9IjAuOTUiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjQ0NGQkYxIiBzdG9wLW9wYWNpdHk9IjAuNiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3QgeD0iMiIgeT0iMiIgd2lkdGg9IjYwIiBoZWlnaHQ9IjYwIiByeD0iMTYiIGZpbGw9InVybCgjYmcpIi8+CiAgPHJlY3QgeD0iMyIgeT0iMyIgd2lkdGg9IjU4IiBoZWlnaHQ9IjU4IiByeD0iMTUiIHN0cm9rZT0iI0ZGRkZGRiIgc3Ryb2tlLW9wYWNpdHk9IjAuMTgiIHN0cm9rZS13aWR0aD0iMS41Ii8+CiAgPGNpcmNsZSBjeD0iMzIiIGN5PSIzMiIgcj0iMTcuNSIgc3Ryb2tlPSJ1cmwoI3JpbmcpIiBzdHJva2Utd2lkdGg9IjIuNzUiIHN0cm9rZS1kYXNoYXJyYXk9IjI2IDEwLjY1MiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiB0cmFuc2Zvcm09InJvdGF0ZSgtNzIuNTYgMzIgMzIpIi8+CiAgPHBhdGggZD0iTTMyIDIyQzMzLjMgMjguMSAzNS45IDMwLjcgNDIgMzJDMzUuOSAzMy4zIDMzLjMgMzUuOSAzMiA0MkMzMC43IDM1LjkgMjguMSAzMy4zIDIyIDMyQzI4LjEgMzAuNyAzMC43IDI4LjEgMzIgMjJaIiBmaWxsPSIjRkZGRkZGIi8+CiAgPGNpcmNsZSBjeD0iMzIiIGN5PSIxNC41IiByPSI0LjgiIGZpbGw9IiNGREUwNDciIHN0cm9rZT0iIzBCN0I2MCIgc3Ryb2tlLXdpZHRoPSIyIi8+CiAgPGNpcmNsZSBjeD0iNDcuMTU1IiBjeT0iNDAuNzUiIHI9IjQuNCIgZmlsbD0iI0ZGRkZGRiIgc3Ryb2tlPSIjMEI3NDVCIiBzdHJva2Utd2lkdGg9IjIiLz4KICA8Y2lyY2xlIGN4PSIxNi44NDUiIGN5PSI0MC43NSIgcj0iNC40IiBmaWxsPSIjRkZGRkZGIiBzdHJva2U9IiMwQjc0NUIiIHN0cm9rZS13aWR0aD0iMiIvPgo8L3N2Zz4=",
+    "icon": "data:image/png;base64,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",
     "page": {
       "title": "OpenAI账号池",
       "titles": {
@@ -66,7 +66,8 @@
         "port": 37986,
         "option": "port"
       },
-      "keepAlive": true
+      "keepAlive": true,
+      "icon": "gui/chatgpt.png"
     },
     "actions": [
       {

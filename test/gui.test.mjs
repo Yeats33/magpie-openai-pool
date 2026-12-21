@@ -43,6 +43,9 @@ test("Magpie GUI manifest points to a real page, provider menu action and a loop
   assert.equal(pkg.magpie.page.titles.zh, "OpenAI账号池");
   assert.equal(pkg.magpie.page.file, "gui/entry.html");
   assert.equal(pkg.magpie.page.service.port, GUI_PORT);
+  assert.equal(pkg.magpie.page.icon, "gui/chatgpt.png");
+  const icon = await readFile(new URL("../" + pkg.magpie.page.icon, import.meta.url));
+  assert.equal(pkg.magpie.icon, "data:image/png;base64," + icon.toString("base64"));
   assert.equal(pkg.magpie.actions[0].id, "manage-exits");
   assert.equal(pkg.magpie.actions[0].menu, "provider");
   assert.equal(pkg.magpie.actions[0].titles.zh, "管理 Codex 出口");
@@ -69,6 +72,10 @@ test("GUI serves a real page with editable TXT-to-textarea flow and no secrets o
     assert(h.html.includes("syncProviders"));
     assert(!h.html.includes(seed));
     assert(h.html.includes("gptfree-session"));
+    assert(h.html.includes('src="assets/chatgpt.png"'));
+    const image = await fetch(h.base + "assets/chatgpt.png");
+    assert.equal(image.headers.get("content-type"), "image/png");
+    assert.deepEqual(Buffer.from(await image.arrayBuffer()), await readFile(new URL("../gui/chatgpt.png", import.meta.url)));
     const asset = await fetch(h.base + "assets/app.js");
     assert.equal(asset.status, 200);
     const app = await asset.text();
@@ -473,7 +480,13 @@ test("GUI supports explicit exit operations and rejects Codex imports", async ()
       assert.equal(response.status, 200);
       assert.equal(response.json.id, "fake");
     }
-    assert.deepEqual(calls, ["save", "test", "retire", "restore"]);
+    for (const action of ["routing", "order"]) {
+      const route = "official-provider/" + action;
+      assert.equal((await service.api(route, {}, { bearer: "invalid" })).status, 403);
+      assert.equal((await service.api(route, {}, { origin: "https://example.test" })).status, 403);
+      assert.equal((await service.api(route, { id: "fake" })).status, 200);
+    }
+    assert.deepEqual(calls, ["save", "test", "retire", "restore", "routing", "order"]);
   } finally { await service.close(); }
 });
 

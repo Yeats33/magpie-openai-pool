@@ -81,11 +81,14 @@ def render(config, providers):
 
 
 def listening_ports():
+    owner = os.environ.get("MAGPIE_MIHOMO_LISTENER_UID", "").strip()
+    owner_uid = int(owner) if owner else None
     with open("/proc/net/tcp") as table:
         next(table)
         rows = (line.split() for line in table)
         return {int(row[1].split(":")[1], 16) for row in rows
-                if row[1].startswith("0100007F:") and row[3] == "0A" and int(row[7]) == os.getuid()}
+                if len(row) > 7 and row[1].startswith("0100007F:") and row[3] == "0A" and
+                (owner_uid is None or int(row[7]) == owner_uid)}
 
 
 def catalog(config, providers, proxies, ports):

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0
+
+- Manage all ten Codex routing strategies and move enabled accounts up or down from Exit Management. Pro Lite accounts can move directly to the last enabled slot. Scheduling uses the local Magpie Web API.
+- Support configurable Mihomo state paths and listener owners while retaining the legacy system catalog, fallback groups and three-account limit.
+- Identify the managed service with the ChatGPT icon in the plugin list, sidebar and dashboard. The plugin is independently developed.
+
 ## 0.13.1
 
 - Fix Mihomo exit health reporting to use the current proxy-group state instead of stale provider-node health.
