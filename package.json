@@ -1,6 +1,6 @@
 {
   "name": "magpie-openai-pool",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "description": "OpenAI 账号池：Magpie 官方 Codex 出口管理与免费生图插件",
   "type": "module",
   "main": "./index.mjs",

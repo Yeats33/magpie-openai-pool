@@ -107,7 +107,7 @@ def catalog(config, providers, proxies, ports):
         history = node.get("history") if node else None
         delay = history[-1].get("delay") if history else None
         result.append({"id": key[8:], "port": port, "label": label[:80],
-                       "ready": bool(valid and node.get("alive") is not False),
+                       "ready": bool(valid and group.get("alive") is True),
                        "delay": delay if delay else None})
     singles = {"mp-exit-" + item["id"]: item for item in result}
     for item in config.get("listeners", []):

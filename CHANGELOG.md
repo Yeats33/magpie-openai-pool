@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.1
+
+- Fix Mihomo exit health reporting to use the current proxy-group state instead of stale provider-node health.
+
 ## 0.13.0
 
 - Show ordered Mihomo groups with one primary and three backups. Reserve their individual listeners for the group.
