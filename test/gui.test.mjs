@@ -43,9 +43,9 @@ test("Magpie GUI manifest points to a real page, provider menu action and a loop
   assert.equal(pkg.magpie.page.titles.zh, "OpenAI账号池");
   assert.equal(pkg.magpie.page.file, "gui/entry.html");
   assert.equal(pkg.magpie.page.service.port, GUI_PORT);
-  assert.equal(pkg.magpie.actions[0].id, "batch-import");
+  assert.equal(pkg.magpie.actions[0].id, "manage-exits");
   assert.equal(pkg.magpie.actions[0].menu, "provider");
-  assert.equal(pkg.magpie.actions[0].titles.zh, "打开 OpenAI账号池");
+  assert.equal(pkg.magpie.actions[0].titles.zh, "管理 Codex 出口");
   assert(pkg.files.includes("gui"));
   assert.equal(typeof GPTFreeGuiPlugin, "function");
   const page = await readFile(new URL("../gui/entry.html", import.meta.url), "utf8");
@@ -135,7 +135,7 @@ test("GUI keeps four local account fields out of the list and reveals them only 
     password: "password-for-manual-login",
     totp: "JBSWY3DPEHPK3PXP",
     mailUrl: "https://mail.example.test/inbox/secret-link",
-    accessToken: future(),
+    planType: "free", subscriptionClass: "free-image", accessToken: future(),
     authType: "http",
   };
   const h = await harness({ poolRead: async () => [secret] });
@@ -157,6 +157,34 @@ test("GUI keeps four local account fields out of the list and reveals them only 
     });
     assert.equal((await h.api("account-details", { id }, { origin: "https://attacker.test" })).status, 403);
   } finally { await h.close(); }
+});
+
+test("archive entries stay out of scheduling, refresh and priority controls", async () => {
+  const archived = { email: "stored@example.test", password: "example-secret", totp: seed, mailUrl: "https://example.test/mail" };
+  let probes = 0;
+  const harnessInstance = await harness({
+    poolRead: async () => [],
+    archiveRead: async () => [archived],
+    readOfficialStatus: async () => null,
+    probeQuota: async () => { probes++; },
+    refreshAccount: async () => { probes++; },
+  });
+  try {
+    const { api } = harnessInstance;
+    const snapshot = (await api("accounts")).json;
+    assert.equal(snapshot.total, 0);
+    assert.equal(snapshot.archived.length, 1);
+    const { id } = snapshot.archived[0];
+    for (const value of Object.values(archived)) assert(!JSON.stringify(snapshot).includes(value));
+    assert.deepEqual((await api("stats")).json.archived, snapshot.archived);
+    assert.equal((await api("account-details", { id }, { bearer: "0".repeat(64) })).status, 403);
+    assert.deepEqual((await api("account-details", { id })).json, archived);
+    assert.equal((await api("priority", { id, priority: true })).status, 404);
+    assert.equal((await api("accounts/refresh", { id, force: true })).status, 404);
+    assert.equal((await api("accounts/refresh", { all: true, force: true })).json.total, 0);
+    assert.equal((await api("sweep/run", {})).status, 200);
+    assert.equal(probes, 0);
+  } finally { await harnessInstance.close(); }
 });
 
 test("GUI rejects strict validation errors unless skipInvalid is opted in and validates proxy", async () => {
@@ -258,8 +286,8 @@ test("GUI cancel aborts an import without disclosing sensitive data", async () =
 
 test("GUI lists, refreshes and removes accounts using opaque ids, not raw emails or tokens", async () => {
   const records = [
-    { email: "alice@example.com", accessToken: future(), totp: seed, password: "s" },
-    { email: "bob@example.com", accessToken: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJleHAiOjF9.sig", totp: seed, password: "s2" },
+    { email: "alice@example.com", planType: "free", subscriptionClass: "free-image", accessToken: future(), totp: seed, password: "s" },
+    { email: "bob@example.com", planType: "free", subscriptionClass: "free-image", accessToken: "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJleHAiOjF9.sig", totp: seed, password: "s2" },
   ];
   let removed;
   let syncCalls = 0;
@@ -428,44 +456,33 @@ test("GUI POST /api/sync and multi-account start progressively synchronize Provi
   } finally { await h.close(); }
 });
 
-test("GUI exposes official Codex sync without exposing credentials", async () => {
-  let received = null;
-  let providerSyncs = 0;
-  const h = await harness({
-    syncOfficial: async (input) => {
-      received = input;
-      return {
-        total: 3, candidates: 2, synced: 1, skipped: 1, failed: 0,
-        results: [
-          { email: "p***@example.com", status: "synced", provider: "codex" },
-          { email: "i***@example.com", status: "skipped", reason: "free-image-or-unknown" },
-        ],
-      };
-    },
-    onPoolChange: async () => {
-      providerSyncs++;
-      return { connected: true, count: 1 };
-    },
+test("GUI supports explicit exit operations and rejects Codex imports", async () => {
+  const calls = [];
+  const service = await harness({
+    manageExit: async (action, input) => { calls.push(action); return { id: input.id }; },
   });
   try {
-    const response = await h.api("codex/sync", { accessOnly: true });
-    assert.equal(response.status, 200);
-    assert.equal(received.accessOnly, true);
-    assert.equal(providerSyncs, 1);
-    assert.equal(response.json.synced, 1);
-    assert.equal(response.json.providerCount, 1);
-    assert.equal(JSON.stringify(response.json).includes("refresh"), false);
-  } finally {
-    await h.close();
-  }
+    assert.equal((await service.api("exit/save", {}, { bearer: "invalid" })).status, 403);
+    assert.equal((await service.api("exit/save", {}, { origin: "https://example.test" })).status, 403);
+    assert.equal((await fetch(service.base + "ui", { headers: { Origin: "null" } })).status, 403);
+    for (const route of ["codex/sync", "codex/import-auth"]) {
+      assert.equal((await service.api(route, {})).status, 410);
+    }
+    for (const action of ["save", "test", "retire", "restore"]) {
+      const response = await service.api("exit/" + action, { id: "fake" });
+      assert.equal(response.status, 200);
+      assert.equal(response.json.id, "fake");
+    }
+    assert.deepEqual(calls, ["save", "test", "retire", "restore"]);
+  } finally { await service.close(); }
 });
 
 test("GUI exposes 额度统计 tab, per-account image quota pills, GET /api/stats, quotaOnly refresh, and stats cleanup on remove", async () => {
   const alice = "alice@example.com";
   const bob = "bob@example.com";
   const records = [
-    { email: alice, accessToken: future(), totp: seed, password: "p1" },
-    { email: bob, accessToken: future(), totp: seed, password: "p2" },
+    { email: alice, planType: "free", subscriptionClass: "free-image", accessToken: future(), totp: seed, password: "p1" },
+    { email: bob, planType: "free", subscriptionClass: "free-image", accessToken: future(), totp: seed, password: "p2" },
   ];
   const store = createInMemoryStatsStore();
   await recordQuotaCheck({ email: alice, quota: 7, hasImageLimit: true, planType: "free" }, { statsStore: store });

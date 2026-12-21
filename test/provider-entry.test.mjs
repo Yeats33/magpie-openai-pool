@@ -40,22 +40,19 @@ async function harness(options = {}) {
   return { service, base, page, api, close: () => service.close() };
 }
 
-test("Providers uses OpenAI账号池 display name and exposes browser OAuth + direct TXT file dialog methods", async () => {
+test("Providers uses OpenAI账号池 display name and exposes local TXT import only", async () => {
   const plugin = await GPTFreePoolPlugin();
   const cfg = { provider: {} };
   await plugin.config(cfg);
   assert.equal(cfg.provider[POOL_PROVIDER].name, "OpenAI账号池");
   assert.equal(plugin.auth.provider, "openai-pool");
   assert.equal(plugin.auth.single, undefined);
-  assert.equal(plugin.auth.methods.length, 2);
+  assert.equal(plugin.auth.methods.length, 1);
   assert.equal(plugin.auth.methods[0].type, "oauth");
-  assert.match(plugin.auth.methods[0].label, /网页登录授权/);
+  assert.equal(plugin.auth.methods[0].keyless, undefined);
+  assert.equal(plugin.auth.methods[0].prompts, undefined);
+  assert.match(plugin.auth.methods[0].label, /TXT/);
   assert.equal(typeof plugin.auth.methods[0].authorize, "function");
-  assert.equal(plugin.auth.methods[1].type, "oauth");
-  assert.equal(plugin.auth.methods[1].keyless, undefined);
-  assert.equal(plugin.auth.methods[1].prompts, undefined);
-  assert.equal(plugin.auth.methods[1].label.includes("OpenAI账号池"), true);
-  assert.equal(typeof plugin.auth.methods[1].authorize, "function");
 });
 
 test("Windows native picker invokes a system OpenFileDialog titled OpenAI账号池, never a shell or browser", async () => {
@@ -169,7 +166,7 @@ test("native provider multi-account TXT registers every imported account individ
   const h = await harness({
     onPoolChange: () => connector.sync(),
     batch: async (args) => {
-      vault.push({ email: a1, password: "pw1", totp: seed, accessToken: "tok-1" });
+      vault.push({ planType: "free", subscriptionClass: "free-image", email: a1, password: "pw1", totp: seed, accessToken: "tok-1" });
       args.onProgress({
         state: "added",
         line: 1,
@@ -177,7 +174,7 @@ test("native provider multi-account TXT registers every imported account individ
         slotTag: accountSlotTag(a1),
         accountLabel: formatAccountSlotLabel(a1),
       });
-      vault.push({ email: a2, password: "pw2", totp: seed, accessToken: "tok-2" });
+      vault.push({ planType: "free", subscriptionClass: "free-image", email: a2, password: "pw2", totp: seed, accessToken: "tok-2" });
       args.onProgress({
         state: "added",
         line: 2,

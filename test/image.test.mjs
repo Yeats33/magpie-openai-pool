@@ -96,14 +96,13 @@ test("image model catalog exposes Magpie host.js @ai-sdk/openai-compatible schem
     (err) => err.status === 400 && err.code === "model_not_found",
   );
 
-  // Verify integrated discoverPoolModels keeps Codex text models on @ai-sdk/openai
   const models = await discoverPoolModels({
-    read: async () => [{ email: "free@example.com", password: "p", totp: seed, accessToken: jwt(3600, "free@example.com") }],
+    read: async () => [{ email: "free@example.com", password: "p", totp: seed, accessToken: jwt(3600, "free@example.com"), planType: "free", subscriptionClass: "free-image" }],
     fetcher: async () => new Response(JSON.stringify({
       models: [{ slug: "gpt-5.6-luna", display_name: "GPT-5.6-Luna", visibility: "list" }],
     }), { status: 200, headers: { "content-type": "application/json" } }),
   });
-  assert.equal(models["gpt-5.6-luna"].api.npm, "@ai-sdk/openai");
+  assert.equal(models["gpt-5.6-luna"], undefined);
   assert.equal(models["gpt-image-2"].api.npm, "@ai-sdk/openai-compatible");
 });
 
@@ -177,8 +176,8 @@ test("parseImageRequest parses both JSON generations and multipart/form-data edi
 });
 
 test("poolFetch /images/generations supports 401 reauth, 429/502 failover, preferredSlot, and multiple images (n=2)", async () => {
-  const accA = { email: "alpha@example.com", password: "p1", totp: seed, accessToken: jwt(3600, "alpha@example.com") };
-  const accB = { email: "beta@example.com", password: "p2", totp: seed, accessToken: jwt(3600, "beta@example.com") };
+  const accA = { email: "alpha@example.com", password: "p1", totp: seed, accessToken: jwt(3600, "alpha@example.com"), planType: "free", subscriptionClass: "free-image" };
+  const accB = { email: "beta@example.com", password: "p2", totp: seed, accessToken: jwt(3600, "beta@example.com"), planType: "free", subscriptionClass: "free-image" };
   const renewedB = jwt(3600, "beta@example.com") + "2";
   const slotB = accountSlotTag(accB.email);
 
@@ -237,7 +236,7 @@ test("local image dispatch keeps Free accounts and excludes Plus accounts", asyn
     password: "p",
     totp: seed,
     accessToken: jwt(3600, "free@example.com"),
-    subscriptionClass: "free-image",
+    planType: "free", subscriptionClass: "free-image",
   };
   const used = [];
   const response = await poolFetch(CODEX_BASE + "/images/generations", {
@@ -271,8 +270,8 @@ test("local image dispatch rejects a pool containing only Plus accounts", async 
 });
 
 test("content policy refusal (400) stops immediately without burning remaining pooled accounts", async () => {
-  const acc1 = { email: "a@example.com", password: "p", totp: seed, accessToken: jwt(3600, "a@example.com") };
-  const acc2 = { email: "b@example.com", password: "p", totp: seed, accessToken: jwt(3600, "b@example.com") };
+  const acc1 = { email: "a@example.com", password: "p", totp: seed, accessToken: jwt(3600, "a@example.com"), planType: "free", subscriptionClass: "free-image" };
+  const acc2 = { email: "b@example.com", password: "p", totp: seed, accessToken: jwt(3600, "b@example.com"), planType: "free", subscriptionClass: "free-image" };
   let workerCalls = 0;
 
   const res = await poolFetch(CODEX_BASE + "/images/generations", {
@@ -308,8 +307,8 @@ const QUOTA_NOTICE =
   " 目前无法调用图像生成工具，因此暂时不能生成这张 1024×1024 图片。";
 
 test("image quota exhaustion (429) fails over to the next pooled account", async () => {
-  const acc1 = { email: "a@example.com", password: "p", totp: seed, accessToken: jwt(3600, "a@example.com") };
-  const acc2 = { email: "b@example.com", password: "p", totp: seed, accessToken: jwt(3600, "b@example.com") };
+  const acc1 = { email: "a@example.com", password: "p", totp: seed, accessToken: jwt(3600, "a@example.com"), planType: "free", subscriptionClass: "free-image" };
+  const acc2 = { email: "b@example.com", password: "p", totp: seed, accessToken: jwt(3600, "b@example.com"), planType: "free", subscriptionClass: "free-image" };
   // Stub by call order: account rotation is module-global, so which account is
   // tried first depends on prior tests.
   const outcomes = [];
@@ -344,8 +343,8 @@ test("image quota exhaustion (429) fails over to the next pooled account", async
 });
 
 test("a quota notice smuggled through a 400 is reclassified as a rate limit", async () => {
-  const acc1 = { email: "a@example.com", password: "p", totp: seed, accessToken: jwt(3600, "a@example.com") };
-  const acc2 = { email: "b@example.com", password: "p", totp: seed, accessToken: jwt(3600, "b@example.com") };
+  const acc1 = { email: "a@example.com", password: "p", totp: seed, accessToken: jwt(3600, "a@example.com"), planType: "free", subscriptionClass: "free-image" };
+  const acc2 = { email: "b@example.com", password: "p", totp: seed, accessToken: jwt(3600, "b@example.com"), planType: "free", subscriptionClass: "free-image" };
   let calls = 0;
 
   const res = await poolFetch(CODEX_BASE + "/images/generations", {
@@ -368,8 +367,8 @@ test("a quota notice smuggled through a 400 is reclassified as a rate limit", as
 });
 
 test("quota exhaustion is reported to the pool as rate-limited with its reset time", async () => {
-  const acc1 = { email: "a@example.com", password: "p", totp: seed, accessToken: jwt(3600, "a@example.com") };
-  const acc2 = { email: "b@example.com", password: "p", totp: seed, accessToken: jwt(3600, "b@example.com") };
+  const acc1 = { email: "a@example.com", password: "p", totp: seed, accessToken: jwt(3600, "a@example.com"), planType: "free", subscriptionClass: "free-image" };
+  const acc2 = { email: "b@example.com", password: "p", totp: seed, accessToken: jwt(3600, "b@example.com"), planType: "free", subscriptionClass: "free-image" };
   const outcomes = [];
   let calls = 0;
 
@@ -398,8 +397,8 @@ test("quota exhaustion is reported to the pool as rate-limited with its reset ti
 });
 
 test("a genuine content-policy 400 still stops without burning the remaining accounts", async () => {
-  const acc1 = { email: "a@example.com", password: "p", totp: seed, accessToken: jwt(3600, "a@example.com") };
-  const acc2 = { email: "b@example.com", password: "p", totp: seed, accessToken: jwt(3600, "b@example.com") };
+  const acc1 = { email: "a@example.com", password: "p", totp: seed, accessToken: jwt(3600, "a@example.com"), planType: "free", subscriptionClass: "free-image" };
+  const acc2 = { email: "b@example.com", password: "p", totp: seed, accessToken: jwt(3600, "b@example.com"), planType: "free", subscriptionClass: "free-image" };
   let workerCalls = 0;
 
   const res = await poolFetch(CODEX_BASE + "/images/generations", {
@@ -459,8 +458,8 @@ test("pool events log records the attempt without leaking emails or tokens", asy
   const eventsFile = join(dir, "pool-events.jsonl");
   setPoolEventsFile(eventsFile);
   try {
-    const acc1 = { email: "person@example.com", password: "p", totp: seed, accessToken: jwt(3600, "person@example.com") };
-    const acc2 = { email: "other@example.com", password: "p", totp: seed, accessToken: jwt(3600, "other@example.com") };
+    const acc1 = { email: "person@example.com", password: "p", totp: seed, accessToken: jwt(3600, "person@example.com"), planType: "free", subscriptionClass: "free-image" };
+    const acc2 = { email: "other@example.com", password: "p", totp: seed, accessToken: jwt(3600, "other@example.com"), planType: "free", subscriptionClass: "free-image" };
 
     await poolFetch(CODEX_BASE + "/images/generations", {
       method: "POST",
@@ -534,7 +533,7 @@ test("executeWebImageGeneration stops rotating once maxTotalMs budget is exhaust
     email: `u${n}@example.com`,
     password: "p",
     totp: seed,
-    accessToken: jwt(3600, `u${n}@example.com`),
+    accessToken: jwt(3600, `u${n}@example.com`), planType: "free", subscriptionClass: "free-image",
   }));
   let calls = 0;
   await assert.rejects(
@@ -582,8 +581,8 @@ test("pool-stats persists atomically without raw emails, JWTs or URLs and tracks
     const stats = await readPoolStats({ statsFile });
     const rows = [
       { email, accessToken: secretJwt },
-      { email: "broken@example.com", accessToken: jwt(3600, "broken@example.com") },
-      { email: "unchecked@example.com", accessToken: jwt(3600, "unchecked@example.com") },
+      { email: "broken@example.com", accessToken: jwt(3600, "broken@example.com"), planType: "free", subscriptionClass: "free-image" },
+      { email: "unchecked@example.com", accessToken: jwt(3600, "unchecked@example.com"), planType: "free", subscriptionClass: "free-image" },
     ];
     const summary = summarizePoolStats(rows, stats);
     assert.equal(summary.quotaStats.total, 3);
@@ -612,7 +611,7 @@ test("pool-stats persists atomically without raw emails, JWTs or URLs and tracks
 });
 
 test("probeAccountImageQuota & refreshPoolAccount probe quota with 401 reauth and respect quotaOnly", async () => {
-  const acc = { email: "probe@example.com", password: "p", totp: seed, accessToken: jwt(3600, "probe@example.com") };
+  const acc = { email: "probe@example.com", password: "p", totp: seed, accessToken: jwt(3600, "probe@example.com"), planType: "free", subscriptionClass: "free-image" };
   const renewedToken = jwt(3600, "probe@example.com") + "fresh";
   const store = createInMemoryStatsStore();
 
@@ -655,8 +654,8 @@ test("probeAccountImageQuota & refreshPoolAccount probe quota with 401 reauth an
 });
 
 test("poolFetch image generation updates stats, avoids double-fail on 401 reauth, and deprioritizes rate-limited slots", async () => {
-  const accA = { email: "slotA@example.com", password: "p", totp: seed, accessToken: jwt(3600, "slotA@example.com") };
-  const accB = { email: "slotB@example.com", password: "p", totp: seed, accessToken: jwt(3600, "slotB@example.com") };
+  const accA = { email: "slotA@example.com", password: "p", totp: seed, accessToken: jwt(3600, "slotA@example.com"), planType: "free", subscriptionClass: "free-image" };
+  const accB = { email: "slotB@example.com", password: "p", totp: seed, accessToken: jwt(3600, "slotB@example.com"), planType: "free", subscriptionClass: "free-image" };
   const renewedB = jwt(3600, "slotB@example.com") + "2";
   const slotA = accountSlotTag(accA.email);
   const store = createInMemoryStatsStore();

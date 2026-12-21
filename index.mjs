@@ -6,7 +6,7 @@
 import { CODEX_BASE, discoverPoolModels, poolFetch } from "./lib/codex-pool.mjs";
 import { GUI_PORT, startGuiServer } from "./lib/gui-service.mjs";
 import { createPoolConnector, POOL_MARKER, POOL_PROVIDER } from "./lib/pool-connection.mjs";
-import { nativeImportMethod, webOAuthMethod } from "./lib/provider-native-signin.mjs";
+import { nativeImportMethod } from "./lib/provider-native-signin.mjs";
 
 let sharedClient = null;
 let sharedConnector = null;
@@ -91,14 +91,10 @@ export const OpenAIPoolPlugin = async (ctx = {}) => {
       provider: POOL_PROVIDER,
       maxConcurrency: 2,
       // Multi-account management stays enabled so every pooled account gets its
-      // own toggleable row in Magpie Providers. Supports both browser OAuth
-      // sign-in (open or copy link) and native TXT batch file import.
+      // own toggleable row in Magpie Providers. Official sign-in remains owned
+      // by Magpie/Codex. This plugin only adds local TXT account import and
+      // account-pool management.
       methods: [
-        webOAuthMethod({
-          syncPool: () => sharedConnector?.sync(),
-          claimSlotKey: (slot, key) => sharedConnector?.claimKey(slot, key),
-          activeKey: () => (sharedActiveKey ? sharedActiveKey() : ""),
-        }),
         nativeImportMethod({
           ...(connector ? { server: () => startGuiServer({ port: GUI_PORT, onPoolChange: () => sharedConnector?.sync() }) } : {}),
           syncPool: () => sharedConnector?.sync(),

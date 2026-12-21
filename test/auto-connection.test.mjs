@@ -10,9 +10,9 @@ import {
 } from "../lib/pool-connection.mjs";
 import { GPTFreePoolPlugin } from "../index.mjs";
 
-const entry = { email: "example1@example.com", password: "not-stored-owner-password-1", totp: "", accessToken: "sample.token.1" };
-const entry2 = { email: "example2@example.com", password: "not-stored-owner-password-2", totp: "", accessToken: "sample.token.2" };
-const entry3 = { email: "third@example.com", password: "not-stored-owner-password-3", totp: "", accessToken: "sample.token.3" };
+const entry = { planType: "free", subscriptionClass: "free-image", email: "example1@example.com", password: "not-stored-owner-password-1", totp: "", accessToken: "sample.token.1" };
+const entry2 = { planType: "free", subscriptionClass: "free-image", email: "example2@example.com", password: "not-stored-owner-password-2", totp: "", accessToken: "sample.token.2" };
+const entry3 = { planType: "free", subscriptionClass: "free-image", email: "third@example.com", password: "not-stored-owner-password-3", totp: "", accessToken: "sample.token.3" };
 
 function host() {
   const saved = new Map();
@@ -36,7 +36,7 @@ function host() {
   return { client, magpie, saved, scope };
 }
 
-test("empty local pool has no provider sign-in and multi-account oauth is enabled", async () => {
+test("empty local pool has no provider sign-in and local import remains enabled", async () => {
   const h = host();
   h.saved.set(POOL_PROVIDER, { type: "api", key: POOL_MARKER });
   const connect = createPoolConnector(h.client, { poolRead: async () => [] });
@@ -44,6 +44,7 @@ test("empty local pool has no provider sign-in and multi-account oauth is enable
   assert.equal(h.saved.size, 0);
   const plugin = await GPTFreePoolPlugin();
   assert.equal(plugin.auth.single, undefined);
+  assert.equal(plugin.auth.methods.length, 1);
   assert.equal(plugin.auth.methods[0].type, "oauth");
 });
 

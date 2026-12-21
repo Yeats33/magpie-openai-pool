@@ -1,7 +1,7 @@
 {
   "name": "magpie-openai-pool",
-  "version": "0.9.3",
-  "description": "OpenAI 账号池：ChatGPT/Codex 订阅账号与免费生图账号分层管理插件",
+  "version": "0.11.0",
+  "description": "OpenAI 账号池：Magpie 官方 Codex 出口管理与免费生图插件",
   "type": "module",
   "main": "./index.mjs",
   "bin": {
@@ -31,8 +31,8 @@
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "test:python": "python -m unittest discover -s python -p \"test_*.py\" -v",
-    "check": "node --check index.mjs && node --check lib/dsh-http-auth.mjs && node --check lib/chatgpt-web-image.mjs && node --check lib/chatgpt-web-text.mjs && node --check lib/pool-stats.mjs && node --check bin/import.mjs && node --check lib/importer.mjs && node --check lib/credentials.mjs && node --check lib/pool-vault.mjs && node --check lib/codex-pool.mjs && node --check lib/gui-service.mjs && node --check lib/codex-official-sync.mjs && node --check lib/codex-auth-import.mjs && node --check gui/app.js && node --check gui/entry.js && node --check lib/pool-connection.mjs && node --check lib/native-file-dialog.mjs && node --check lib/provider-native-signin.mjs && node --check lib/pool-settings.mjs && node --check lib/quota-sweep.mjs && node --check lib/web-oauth.mjs"
+    "test:python": "python3 -m unittest discover -s python -p \"test_*.py\" -v",
+    "check": "node --check index.mjs && node --check lib/dsh-http-auth.mjs && node --check lib/chatgpt-web-image.mjs && node --check lib/chatgpt-web-text.mjs && node --check lib/pool-stats.mjs && node --check bin/import.mjs && node --check lib/importer.mjs && node --check lib/credentials.mjs && node --check lib/pool-vault.mjs && node --check lib/codex-pool.mjs && node --check lib/gui-service.mjs && node --check lib/trace-exit.mjs && node --check lib/official-provider-status.mjs && node --check gui/app.js && node --check gui/entry.js && node --check lib/pool-connection.mjs && node --check lib/native-file-dialog.mjs && node --check lib/provider-native-signin.mjs && node --check lib/pool-settings.mjs && node --check lib/quota-sweep.mjs && node --check lib/web-oauth.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -67,12 +67,12 @@
     },
     "actions": [
       {
-        "id": "batch-import",
+        "id": "manage-exits",
         "menu": "provider",
-        "title": "打开 OpenAI账号池",
+        "title": "管理 Codex 出口",
         "titles": {
-          "zh": "打开 OpenAI账号池",
-          "zh-TW": "開啟 OpenAI帳號池"
+          "zh": "管理 Codex 出口",
+          "zh-TW": "管理 Codex 出口"
         }
       }
     ]

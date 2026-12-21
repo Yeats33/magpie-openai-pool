@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="openai-pool-session" content="__OPENAI_POOL_SESSION__">
   <meta name="gptfree-session" content="__OPENAI_POOL_SESSION__">
-  <title>OpenAI账号池 · 订阅与生图分层管理</title>
+  <title>OpenAI账号池 · 出口管理与免费生图</title>
   <link rel="stylesheet" href="assets/style.css">
   <script src="assets/app.js" defer></script>
 </head>
@@ -14,53 +14,53 @@
     <header class="header">
       <div class="brand">
         <span class="brand-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="42" height="42" fill="none"><defs><linearGradient id="gptpool-bg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#14B88A"/><stop offset="55%" stop-color="#0E9472"/><stop offset="100%" stop-color="#096B57"/></linearGradient><linearGradient id="gptpool-ring" x1="15" y1="15" x2="49" y2="49" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/><stop offset="100%" stop-color="#CCFBF1" stop-opacity="0.6"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="16" fill="url(#gptpool-bg)"/><rect x="3" y="3" width="58" height="58" rx="15" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.5"/><circle cx="32" cy="32" r="17.5" stroke="url(#gptpool-ring)" stroke-width="2.75" stroke-dasharray="26 10.652" stroke-linecap="round" transform="rotate(-72.56 32 32)"/><path d="M32 22C33.3 28.1 35.9 30.7 42 32C35.9 33.3 33.3 35.9 32 42C30.7 35.9 28.1 33.3 22 32C28.1 30.7 30.7 28.1 32 22Z" fill="#FFFFFF"/><circle cx="32" cy="14.5" r="4.8" fill="#FDE047" stroke="#0B7B60" stroke-width="2"/><circle cx="47.155" cy="40.75" r="4.4" fill="#FFFFFF" stroke="#0B745B" stroke-width="2"/><circle cx="16.845" cy="40.75" r="4.4" fill="#FFFFFF" stroke="#0B745B" stroke-width="2"/></svg></span>
-          <div><div class="brand-title">OpenAI账号池 <span class="light-title">官方 Provider 补充与增强</span></div>
-          <div class="brand-sub">官方 Provider 增强工具 · 本地加密号池 · ChatGPT/Codex 订阅池 · 生图能力扩展</div></div>
+          <div><div class="brand-title">OpenAI账号池</div>
+          <div class="brand-sub">官方 Codex · 免费生图 · 本地归档</div></div>
       </div>
       <span class="secure-pill"><span class="status-dot"></span> 本地运行</span>
     </header>
     <main>
-      <section class="hero">
-        <div class="eyebrow">OPENAI ACCOUNT POOL</div>
-        <h1>官方 Provider 的账号池补充与能力增强</h1>
-        <p>官方 Provider 负责标准 Codex 能力，本项目补充多账号管理、生图额度检测、账号轮换、故障转移和本地凭据恢复。图片额度与订阅使用额度分开记录，无法确认的官方额度保持未检测状态。</p>
-      </section>
       <div class="tabs" role="tablist" aria-label="功能">
-        <button type="button" role="tab" class="tab active" aria-selected="true" data-tab="import">批量导入</button>
+        <button type="button" role="tab" class="tab active" aria-selected="true" data-tab="exit">出口管理</button>
+        <button type="button" role="tab" class="tab" aria-selected="false" data-tab="graveyard">账号墓场 <span id="graveCount" class="count">—</span></button>
+        <button type="button" role="tab" class="tab" aria-selected="false" data-tab="import">导入免费账号</button>
         <button type="button" role="tab" class="tab" aria-selected="false" data-tab="pool">我的账号池 <span id="poolCount" class="count">—</span></button>
         <button type="button" role="tab" class="tab" aria-selected="false" data-tab="stats">额度统计</button>
         <button type="button" role="tab" class="tab" aria-selected="false" data-tab="policy">轮转策略与日志</button>
       </div>
-      <section id="importPanel" class="panel" role="tabpanel">
-        <div id="oauthCard" class="oauth-card">
+      <section id="exitPanel" class="panel" role="tabpanel">
+        <section class="official-provider-card" aria-labelledby="officialProviderTitle">
           <div class="section-head">
             <div>
-              <h2><span class="step">OAuth</span> 网页登录授权</h2>
-              <p class="muted tiny">类似 Provider 网页登录：跳转浏览器授权，或复制链接到任意浏览器/无痕窗口登录并自动入池。</p>
+              <h3 id="officialProviderTitle">官方 Provider · Codex</h3>
+              <p id="officialProviderMeta" class="muted tiny">正在读取官方登录状态…</p>
             </div>
-            <button id="oauthStart" type="button" class="btn primary small">生成授权链接</button>
-          </div>
-          <div id="oauthBox" class="oauth-box hidden">
-            <div id="oauthWaitingArea" class="oauth-waiting">
-              <div class="oauth-url-row">
-                <input id="oauthUrlInput" type="text" readonly spellcheck="false" aria-label="网页授权链接">
-                <button id="oauthOpen" type="button" class="btn primary small">打开网页授权</button>
-                <button id="oauthCopy" type="button" class="btn secondary small">复制链接</button>
-                <button id="oauthCancel" type="button" class="btn secondary small">取消</button>
-              </div>
-              <div id="oauthStatus" class="muted tiny" role="status">等待网页完成登录授权…</div>
-              <div class="oauth-callback-row">
-                <input id="oauthCallbackInput" type="text" spellcheck="false" autocomplete="off" placeholder="若在其他浏览器/远程授权或未自动回传，粘贴跳转后的完整回调地址（http://localhost:1455/auth/callback?code=...）">
-                <button id="oauthSubmitCallback" type="button" class="btn secondary small">提交回调</button>
-              </div>
-            </div>
-            <div id="oauthResult" class="oauth-result hidden" role="status">
-              <span id="oauthResultText"></span>
-              <button id="oauthViewPool" type="button" class="btn secondary small hidden">查看我的账号池</button>
+            <div class="exit-buttons">
+              <button id="refreshOfficialProvider" type="button" class="btn secondary small">重读配置和缓存</button>
+              <button id="testAllExits" type="button" class="btn secondary small" disabled>检测已启用账号出口</button>
             </div>
           </div>
+          <div id="officialProviderStats" class="official-provider-stats"></div>
+          <p id="officialProviderNote" class="muted tiny"></p>
+          <details class="muted tiny"><summary>代理设置、检测范围和失效标记</summary>
+            <p>在官方 Codex Provider 手动添加账号。在 Magpie 设置 → 网络中添加代理。继承按 Provider、全局、系统的顺序生效。模型级设置优先。</p>
+            <p>检测通过 curl 访问 Cloudflare，仅反映当前配置下的网络出口，系统默认可能与主程序不同。标记失效只影响本插件，请在官方 Provider 单独停用账号。</p>
+          </details>
+          <div id="exitMessage" role="status" aria-live="polite"></div>
+          <div id="officialProviderAccounts" class="official-provider-accounts"></div>
+        </section>
+      </section>
+      <section id="graveyardPanel" class="panel hidden" role="tabpanel">
+        <div class="section-head">
+          <h2>账号墓场</h2>
+          <button type="button" class="btn secondary small" id="reloadGraveyard">重新读取</button>
         </div>
-
+        <p class="muted">仅记录你确认失效的账号。停用不会自动入墓。标记后跳过出口检测和本地导入，保留原有归档。撤销只移除本地标记，官方登录与启停状态由你管理。</p>
+        <div id="graveMessage" role="status" aria-live="polite"></div>
+        <div id="graveList" class="official-provider-accounts"></div>
+      </section>
+      <section id="importPanel" class="panel hidden" role="tabpanel">
+        <p class="muted">仅确认 Free 套餐后入池。订阅账号请在官方 Codex Provider 手动添加，已归档的账号会直接跳过。</p>
         <div class="section-head with-top"><h2><span class="step">01</span> 批量导入账号</h2>
           <span class="muted tiny">单批最多 100 条 · 可多次追加，累计支持 1000 个多账号轮询</span></div>
 
@@ -138,23 +138,13 @@
 
       <section id="poolPanel" class="panel hidden" role="tabpanel">
         <div class="section-head">
-          <h2>我的多账号池</h2>
+          <h2>免费生图与本地归档</h2>
           <div class="pool-actions">
             <button id="refreshAllPool" type="button" class="btn primary small">全部检测 / 刷新授权</button>
-            <button id="syncProviders" type="button" class="btn secondary small">同步到 Providers</button>
-            <button id="syncOfficialCodex" type="button" class="btn primary small">订阅账号 → 官方 Provider</button>
-            <button id="importCodexAuth" type="button" class="btn secondary small">导入官方凭据 JSON</button>
-            <input id="codexAuthFiles" type="file" accept=".json,application/json" multiple hidden>
+            <button id="syncProviders" type="button" class="btn secondary small">同步免费生图列表</button>
             <button id="refreshAccounts" type="button" class="btn secondary small">刷新列表</button>
-            <button id="goOAuth" type="button" class="btn secondary small">+ 网页登录授权</button>
             <button id="goImport" type="button" class="btn secondary small">+ 继续批量导入</button>
           </div>
-        </div>
-        <p class="muted tiny">本项目是官方 Provider 的补充与增强工具。订阅账号可以把现有 OAuth 凭据补充到官方 Provider，并继续保留在本地加密号池用于状态管理。只有免费账号进入本地生图池。已有完整 OAuth 时不会再次打开浏览器。也可直接导入官方 Codex、codexbar、Cockpit Tools、CLIProxyAPI 或 Sub2API 导出的 JSON。</p>
-        <div class="options-panel compact">
-          <label class="inline-check"><input type="checkbox" id="officialAccessOnly">
-            <span>仅导入 access token（不让官方续期，源凭据保持不变）</span></label>
-          <span class="muted tiny">建议关闭此项，让官方 Codex 正常续期。临时导入文件仅在本机生成，完成后立即删除。</span>
         </div>
         <div class="pool-toolbar">
           <div id="poolSummary" class="pool-summary">加载中…</div>
@@ -171,7 +161,7 @@
             <button id="reloadStats" type="button" class="btn secondary small">重新读取</button>
           </div>
         </div>
-        <p class="muted tiny">生图额度来自 ChatGPT Web 图片能力检测。官方没有向第三方插件公开 ChatGPT/Codex 剩余次数接口，因此订阅池显示资格与 Codex endpoint 状态，不推算文本剩余额度。</p>
+        <p class="muted tiny">这里只统计本地 Free 账号。官方 Codex 额度缓存请在「出口管理」查看。</p>
         <div class="pool-toolbar">
           <div id="statsMeta" class="pool-summary">加载中…</div>
           <input id="statsProxyInput" type="url" class="pool-proxy" spellcheck="false" autocomplete="off" aria-label="额度检测代理地址" placeholder="检测代理（可选）如 http://127.0.0.1:7890">
@@ -182,20 +172,10 @@
             <strong id="statTotalAccounts">0</strong>
             <span class="stat-note">号池中已入池账号数</span>
           </article>
-          <article class="stat-card stat-card-active">
-            <div class="stat-heading"><span>订阅账号池</span><span class="stat-icon" aria-hidden="true">◆</span></div>
-            <strong id="statSubscriptionAccounts">0</strong>
-            <span class="stat-note">已验证 ChatGPT/Codex 模型访问</span>
-          </article>
           <article class="stat-card">
             <div class="stat-heading"><span>免费生图账号池</span><span class="stat-icon" aria-hidden="true">✦</span></div>
             <strong id="statFreeImageAccounts">0</strong>
             <span class="stat-note">仅用于 ChatGPT Web 生图</span>
-          </article>
-          <article class="stat-card">
-            <div class="stat-heading"><span>PLUS 待同步官方</span><span class="stat-icon" aria-hidden="true">＋</span></div>
-            <strong id="statPlusImageAccounts">0</strong>
-            <span class="stat-note">Plus 账号应进入官方 Provider</span>
           </article>
           <article class="stat-card stat-card-active">
             <div class="stat-heading"><span>可用账号</span><span class="stat-icon" aria-hidden="true">✓</span></div>
@@ -234,7 +214,7 @@
               <tr>
                 <th>账号</th>
                 <th>账号分层</th>
-                <th>Codex 状态</th>
+                <th>套餐</th>
                 <th>状态</th>
                 <th>剩余生图额度</th>
                 <th>成功 / 失败</th>
@@ -309,7 +289,7 @@
       </section>
       <div id="notice" class="notice hidden" role="status"></div>
     </main>
-    <footer>OpenAI账号池 v0.9.2 · 所有凭证仅在本机处理。基于上游项目二次开发，请遵守上游使用规则与账号授权范围。</footer>
+    <footer>OpenAI账号池 v0.11.0 · 基于 yang0/magpie-gptfree 二次开发，请遵守上游使用规则与账号授权范围。</footer>
   </div>
 </body>
 </html>

@@ -3,15 +3,20 @@ import { test } from "node:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { upsertPool, listPool, removePool } from "../lib/pool-vault.mjs";
+import { upsertPool, listPool, removePool, archivePoolAccounts, listArchive } from "../lib/pool-vault.mjs";
 import {
   verifyAccessToken, poolFetch, prepareCodexBody, CODEX_BASE,
   renewAccount, discoverPoolModels, refreshPoolAccount,
 } from "../lib/codex-pool.mjs";
 import { accountSlotTag, buildSlotAuthBody } from "../lib/pool-connection.mjs";
-import { runBatch } from "../lib/importer.mjs";
+import { runBatch as runImport } from "../lib/importer.mjs";
 import { GPTFreePoolPlugin } from "../index.mjs";
 
+const runBatch = options => runImport({
+  archiveRead: async () => [],
+  checkQuota: async () => ({ ok: true, planType: "free" }),
+  ...options,
+});
 const seed = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 function jwt(delta, email = "a@example.com") {
   return [
@@ -33,11 +38,31 @@ function okModels() {
   }), { status: 200, headers: { "content-type": "application/json" } });
 }
 
+test("archive retains only four encrypted fields and prevents stale writes", async () => {
+  const root = await mkdtemp(join(tmpdir(), "archive-test-"));
+  try {
+    const fields = { email: "one@example.test", password: "example-secret", totp: seed, mailUrl: "https://example.test/mail" };
+    const record = { ...fields, accessToken: "sample", refreshToken: "sample", idToken: "sample" };
+    await upsertPool(record, { root });
+    const second = "two@example.test";
+    await upsertPool({ ...record, email: second, mailUrl: "" }, { root });
+    await assert.rejects(archivePoolAccounts([fields.email, second], { root }));
+    assert.equal((await listPool({ root })).length, 2);
+    assert.deepEqual(await listArchive({ root }), []);
+    assert.deepEqual(await archivePoolAccounts([fields.email], { root }), { archived: 1, active: 1 });
+    assert.deepEqual(await listArchive({ root }), [fields]);
+    assert.deepEqual((await listPool({ root })).map(row => row.email), [second]);
+    assert(!(await readFile(join(root, "archive.enc.json"), "utf8")).includes(fields.password));
+    await assert.rejects(upsertPool(record, { root }), /禁止重新入池/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("vault keeps sensitive fields encrypted, updates and removes records", async () => {
   const root = await mkdtemp(join(tmpdir(), "gptfree-test-"));
   try {
     const record = { email: "a@example.com", password: "super-secret-password",
-      totp: seed, mailUrl: "https://mail.example.test/inbox", accessToken: jwt(3600) };
+      totp: seed, mailUrl: "https://mail.example.test/inbox", accessToken: jwt(3600),
+      subscriptionClass: "subscription" };
     await upsertPool(record, { root });
     const rows = await listPool({ root });
     assert.equal(rows.length, 1);
@@ -55,7 +80,7 @@ test("vault keeps sensitive fields encrypted, updates and removes records", asyn
       email: "a@example.com",
       password: "",
       totp: "",
-      accessToken: jwt(3600),
+      accessToken: jwt(3600), subscriptionClass: "subscription",
       refreshToken: "refresh",
       idToken: "id",
       authType: "oauth",
@@ -147,139 +172,21 @@ test("Responses payload is adapted for Codex backend and preserves tool input", 
   assert(b.include.includes("reasoning.encrypted_content"));
 });
 
-test("pool request uses local vault token and fails over when one account rate limits", async () => {
-  const account1 = { email: "a@example.com", password: "p", totp: seed, accessToken: jwt(3600) };
-  const account2 = { email: "b@example.com", password: "p", totp: seed, accessToken: jwt(3600, "b@example.com") };
-  const used = [];
-  const f = async (url, init) => {
-    assert.equal(url, CODEX_BASE + "/responses");
-    assert.equal(init.redirect, "error");
-    assert.equal(init.headers.get("OpenAI-Beta"), "responses=experimental");
-    const auth = init.headers.get("authorization");
-    used.push(auth);
-    return used.length === 1 ? new Response("limited", { status: 429 }) :
-      new Response("data: done\n\n", { status: 200 });
-  };
-  const response = await poolFetch(CODEX_BASE + "/responses",
-    { body: '{"model":"gpt-6","input":"hi"}', method: "POST" },
-    { read: async () => [account1, account2], fetcher: f });
-  assert.equal(response.status, 200);
-  assert.equal(used.length, 2);
-  assert.notEqual(used[0], used[1]);
-  assert.equal(await response.text(), "data: done\n\n");
-});
-
-test("multi-account pool rotates across accounts on successive requests", async () => {
-  const accounts = [
-    { email: "r1@example.com", password: "p", totp: seed, accessToken: jwt(3600, "r1@example.com") },
-    { email: "r2@example.com", password: "p", totp: seed, accessToken: jwt(3600, "r2@example.com") },
-    { email: "r3@example.com", password: "p", totp: seed, accessToken: jwt(3600, "r3@example.com") },
-  ];
-  const seen = [];
-  for (let i = 0; i < 3; i++) {
-    const res = await poolFetch(CODEX_BASE + "/responses",
-      { body: '{"model":"gpt-6","input":"hi"}', method: "POST" },
-      {
-        read: async () => accounts,
-        fetcher: async (_url, init) => {
-          seen.push(init.headers.get("authorization"));
-          return new Response("data: ok\n\n", { status: 200 });
-        },
-      });
-    assert.equal(res.status, 200);
-  }
-  assert.equal(new Set(seen).size, 3);
-});
-
-test("discoverPoolModels renews expired multi-account pool and skips failed accounts", async () => {
-  const dead = { email: "dead@example.com", password: "p", totp: seed, accessToken: jwt(-3600, "dead@example.com") };
-  const recoverable = { email: "ok@example.com", password: "p", totp: seed, accessToken: jwt(-3600, "ok@example.com") };
-  const renewedToken = jwt(3600, "ok@example.com");
-  const models = await discoverPoolModels({
-    read: async () => [dead, recoverable],
-    reauthenticate: async (account) => {
-      if (account.email === "dead@example.com") throw new Error("locked");
-      return { ...account, accessToken: renewedToken };
-    },
-    fetcher: async (_url, opts) => {
-      if (opts.headers.get("authorization") === "Bearer " + renewedToken) return okModels();
-      return new Response("{}", { status: 401 });
-    },
-  });
-  assert.deepEqual(Object.keys(models), [
-    "gpt-6", "gpt-image-2", "gpt-image-2.6", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst",
-  ]);
-  assert.equal(models["gpt-6"].api.npm, "@ai-sdk/openai");
-  assert.equal(models["gpt-image-2"].api.npm, "@ai-sdk/openai-compatible");
-  assert.equal(models["gpt-image-2"].capabilities.output.image, true);
-});
-
-test("preferredSlot tries the selected Magpie account first in poolFetch and discoverPoolModels, then fails over", async () => {
-  const accountA = { email: "alpha@example.com", password: "p", totp: seed, accessToken: jwt(3600, "alpha@example.com") };
-  const accountB = { email: "beta@example.com", password: "p", totp: seed, accessToken: jwt(3600, "beta@example.com") };
-  const slotB = accountSlotTag(accountB.email);
-
-  // 1. poolFetch hits preferred accountB first
-  const directAuths = [];
-  const okRes = await poolFetch(CODEX_BASE + "/responses",
-    { body: '{"model":"gpt-6","input":"hi"}', method: "POST" },
-    {
-      read: async () => [accountA, accountB],
-      preferredSlot: slotB,
-      fetcher: async (_url, init) => {
-        directAuths.push(init.headers.get("authorization"));
-        return new Response("data: ok\n\n", { status: 200 });
-      },
-    });
-  assert.equal(okRes.status, 200);
-  assert.deepEqual(directAuths, ["Bearer " + accountB.accessToken]);
-
-  // 2. When preferred accountB returns 429, poolFetch fails over to accountA
-  const failoverAuths = [];
-  const failoverRes = await poolFetch(CODEX_BASE + "/responses",
-    { body: '{"model":"gpt-6","input":"hi"}', method: "POST" },
-    {
-      read: async () => [accountA, accountB],
-      preferredSlot: slotB,
-      fetcher: async (_url, init) => {
-        const auth = init.headers.get("authorization");
-        failoverAuths.push(auth);
-        return auth === "Bearer " + accountB.accessToken
-          ? new Response("rate limited", { status: 429 })
-          : new Response("data: failover\n\n", { status: 200 });
-      },
-    });
-  assert.equal(failoverRes.status, 200);
-  assert.deepEqual(failoverAuths, [
-    "Bearer " + accountB.accessToken,
-    "Bearer " + accountA.accessToken,
-  ]);
-
-  // 3. discoverPoolModels probes preferred slot first
-  const probeOrder = [];
-  const catalog = await discoverPoolModels({
-    read: async () => [accountA, accountB],
-    preferredSlot: slotB,
-    fetcher: async (_url, opts) => {
-      probeOrder.push(opts.headers.get("authorization"));
-      return okModels();
-    },
-  });
-  assert.deepEqual(Object.keys(catalog), [
-    "gpt-6", "gpt-image-2", "gpt-image-2.6", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst",
-  ]);
-  assert.deepEqual(probeOrder, ["Bearer " + accountB.accessToken]);
-
-  // 4. GPTFreePoolPlugin wires auth.metadata.poolSlot cleanly into loader & models without throwing
-  const plug = await GPTFreePoolPlugin();
-  const authBodyB = buildSlotAuthBody(accountB.email);
-  const loaderOpts = await plug.auth.loader(async () => authBodyB);
-  assert.equal(typeof loaderOpts.fetch, "function");
-  assert.deepEqual(await plug.provider.models({}, {}), {});
+test("local pool never routes Codex text or probes a subscription", async () => {
+  const accounts = [{ email: "private@example.test", planType: "plus", subscriptionClass: "subscription" }];
+  const read = async () => accounts;
+  const unexpected = () => assert.fail("unexpected request");
+  assert.deepEqual(await discoverPoolModels({ read, fetcher: unexpected }), {});
+  const response = await poolFetch(CODEX_BASE + "/responses", {
+    method: "POST", body: JSON.stringify({ model: "example" }),
+  }, { read, fetcher: unexpected, reauthenticate: unexpected });
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error.message, /官方 Codex/);
+  await assert.rejects(renewAccount(accounts[0], { authenticate: unexpected }), /仅允许/);
 });
 
 test("refreshPoolAccount checks valid tokens and renews expired ones without leaking secrets", async () => {
-  const validAcc = { email: "live@example.com", password: "secret", totp: seed, accessToken: jwt(3600, "live@example.com") };
+  const validAcc = { planType: "free", subscriptionClass: "free-image", email: "live@example.com", password: "secret", totp: seed, accessToken: jwt(3600, "live@example.com") };
   const liveRes = await refreshPoolAccount(validAcc, {
     verify: async () => ({ accepted: true, models: { "gpt-6": {} } }),
     reauthenticate: async () => { throw Error("should not reauthenticate valid account"); },
@@ -288,7 +195,7 @@ test("refreshPoolAccount checks valid tokens and renews expired ones without lea
     ok: true, status: "valid", renewed: false, tokenState: "unexpired_unverified", modelCount: 1,
   });
 
-  const expiredAcc = { email: "old@example.com", password: "secret", totp: seed, accessToken: jwt(-300, "old@example.com") };
+  const expiredAcc = { planType: "free", subscriptionClass: "free-image", email: "old@example.com", password: "secret", totp: seed, accessToken: jwt(-300, "old@example.com") };
   let passedProxy = "";
   const renewRes = await refreshPoolAccount(expiredAcc, {
     proxy: "http://127.0.0.1:7890",
@@ -315,17 +222,17 @@ test("pool rejects exfiltration URLs before sending credentials", async () => {
     { body: '{}' }, { read: async () => [] }), /only forwards/);
 });
 
-test("pool plugin exposes provider and keyless sign-in", async () => {
+test("pool plugin exposes provider and local import sign-in", async () => {
   const hooks = await GPTFreePoolPlugin();
   const config = { provider: {} };
   await hooks.config(config);
   assert.equal(config.provider["openai-pool"].api, CODEX_BASE);
   assert.equal(config.provider["openai-pool"].npm, "@ai-sdk/openai");
-  assert.equal(hooks.auth.methods.length, 2); assert.equal(hooks.auth.methods[0].type, "oauth"); assert.equal(hooks.auth.methods[1].type, "oauth"); // Browser OAuth + native OS file import
+  assert.equal(hooks.auth.methods.length, 1); assert.equal(hooks.auth.methods[0].type, "oauth");
 });
 
 test("expired-token reauthentication uses the same DSH HTTP path, with no browser", async () => {
-  const old = { email: "renewed@example.com", password: "p", totp: seed, accessToken: jwt(-100) };
+  const old = { planType: "free", subscriptionClass: "free-image", email: "renewed@example.com", password: "p", totp: seed, accessToken: jwt(-100) };
   const saved = [];
   let logins = 0;
   const renewed = await renewAccount(old, {
@@ -347,7 +254,7 @@ test("expired-token reauthentication uses the same DSH HTTP path, with no browse
 });
 
 test("expired-token reauthentication refuses unverified Platform OAuth tokens", async () => {
-  const account = { email: "reject@example.com", password: "p", totp: seed, accessToken: jwt(-100) };
+  const account = { planType: "free", subscriptionClass: "free-image", email: "reject@example.com", password: "p", totp: seed, accessToken: jwt(-100) };
   await assert.rejects(renewAccount(account, {
     authenticate: async () => ({ tokens: { access: "platform-only" } }),
     verify: async () => ({ accepted: false }),

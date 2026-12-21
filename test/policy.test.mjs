@@ -85,9 +85,9 @@ test("a corrupt settings file falls back to defaults instead of throwing", async
 test("quota sweep skips recently checked accounts and reports per-account results", async () => {
   const nowMs = Date.now();
   const rows = [
-    { email: "fresh@example.com", quotaCheckedAt: new Date(nowMs - 60_000).toISOString() },
-    { email: "stale@example.com", quotaCheckedAt: new Date(nowMs - 5 * 3600_000).toISOString() },
-    { email: "never@example.com", quotaCheckedAt: null },
+    { planType: "free", subscriptionClass: "free-image", email: "fresh@example.com", quotaCheckedAt: new Date(nowMs - 60_000).toISOString() },
+    { planType: "free", subscriptionClass: "free-image", email: "stale@example.com", quotaCheckedAt: new Date(nowMs - 5 * 3600_000).toISOString() },
+    { planType: "free", subscriptionClass: "free-image", email: "never@example.com", quotaCheckedAt: null },
   ];
   const probed = [];
   const summary = await runQuotaSweep({
@@ -108,7 +108,7 @@ test("quota sweep skips recently checked accounts and reports per-account result
 });
 
 test("quota sweep counts rate-limited accounts and survives one failing probe", async () => {
-  const rows = [{ email: "a@example.com" }, { email: "b@example.com" }, { email: "c@example.com" }];
+  const rows = [{ planType: "free", subscriptionClass: "free-image", email: "a@example.com" }, { planType: "free", subscriptionClass: "free-image", email: "b@example.com" }, { planType: "free", subscriptionClass: "free-image", email: "c@example.com" }];
   const summary = await runQuotaSweep({
     poolRead: async () => rows,
     probe: async (row) => {
@@ -127,7 +127,7 @@ test("quota sweep counts rate-limited accounts and survives one failing probe", 
 test("quota sweep aborts while an import is running", async () => {
   let probed = 0;
   const summary = await runQuotaSweep({
-    poolRead: async () => [{ email: "a@example.com" }],
+    poolRead: async () => [{ planType: "free", subscriptionClass: "free-image", email: "a@example.com" }],
     isBusy: () => true,
     pauseDuringImport: true,
     probe: async () => { probed++; return { ok: true }; },
@@ -142,7 +142,7 @@ test("a sweep also respects a mid-run abort signal", async () => {
   const seen = [];
   const summary = await runQuotaSweep({
     poolRead: async () => [
-      { email: "a@example.com" }, { email: "b@example.com" }, { email: "c@example.com" },
+      { planType: "free", subscriptionClass: "free-image", email: "a@example.com" }, { planType: "free", subscriptionClass: "free-image", email: "b@example.com" }, { planType: "free", subscriptionClass: "free-image", email: "c@example.com" },
     ],
     signal: controller.signal,
     probe: async (row) => {
@@ -164,7 +164,7 @@ test("the sweep timer runs, records an event, and stops cleanly", async () => {
       rotation: {},
       sweep: { enabled: true, intervalMinutes: 30, staleAfterMinutes: 60, pauseDuringImport: true },
     }),
-    poolRead: async () => [{ email: "a@example.com" }],
+    poolRead: async () => [{ planType: "free", subscriptionClass: "free-image", email: "a@example.com" }],
     probe: async () => ({ ok: true, imageQuota: 9, rateLimited: false }),
     record: async (entry) => { events.push(entry); },
     setTimer: (fn, ms) => { timers.push({ fn, ms }); return { unref() {} }; },
@@ -341,7 +341,7 @@ test("GUI sweep endpoint runs one pass over the pool", async () => {
   const dir = await tempDir("gui-sweep");
   let probed = 0;
   const harness = await openService({
-    poolRead: async () => [{ email: "a@example.com", accessToken: "", password: "p", totp: "t" }],
+    poolRead: async () => [{ planType: "free", subscriptionClass: "free-image", email: "a@example.com", accessToken: "", password: "p", totp: "t" }],
     statsStore: createInMemoryStatsStore(),
     sessionFile: false,
     settingsFile: join(dir, "pool-settings.json"),
@@ -351,7 +351,7 @@ test("GUI sweep endpoint runs one pass over the pool", async () => {
       isRunning: () => false,
       stop() {},
       runNow: () => runQuotaSweep({
-        poolRead: async () => [{ email: "a@example.com" }],
+        poolRead: async () => [{ planType: "free", subscriptionClass: "free-image", email: "a@example.com" }],
         probe,
         record,
       }),
@@ -393,7 +393,7 @@ test("quota sweep reads quotaCheckedAt from pool stats and allows staleAfterMinu
     { email: "fresh@example.com", quota: 8, rateLimited: false },
     { statsStore },
   );
-  const rows = [{ email: "fresh@example.com" }, { email: "unchecked@example.com" }];
+  const rows = [{ planType: "free", subscriptionClass: "free-image", email: "fresh@example.com" }, { planType: "free", subscriptionClass: "free-image", email: "unchecked@example.com" }];
 
   const skippedRun = [];
   const summary1 = await runQuotaSweep({
@@ -434,7 +434,7 @@ test("startQuotaSweep runNow tracks running state, clears previous timer, and ho
       rotation: {},
       sweep: { enabled: true, intervalMinutes: 30, staleAfterMinutes: 60, pauseDuringImport: true },
     }),
-    poolRead: async () => [{ email: "a@example.com" }, { email: "b@example.com" }],
+    poolRead: async () => [{ planType: "free", subscriptionClass: "free-image", email: "a@example.com" }, { planType: "free", subscriptionClass: "free-image", email: "b@example.com" }],
     probe: async (_row, { signal }) => {
       await new Promise((resolve) => {
         releaseProbe = resolve;

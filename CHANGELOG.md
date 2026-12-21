@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.11.0
+
+- Added per-account Codex exit settings, cached quota windows and manual exit tests.
+- Added a local encrypted graveyard with explicit confirmation and undo. Disabling an account in Magpie never marks it as invalid.
+- Kept subscription sign-in and import in Magpie's Codex Provider. Limited local image routing to confirmed Free accounts and kept archived accounts out of import and refresh.
+
+## 0.10.0
+
+- Added a wbkit-inspired read-only official Codex Provider status card.
+- Displayed official accounts, plans, model count, quota windows, refresh-token completeness, and read time without exposing credentials.
+- Matched local subscription accounts to the official Provider by a private identity key.
+- Treated Plus, Team, Pro, and ProLite plans as official Provider candidates while keeping free-image accounts local.
+- Preserved the local encrypted account pool and authenticated four-field view.
+
 ## 0.8.0
 
 - Renamed the distribution to `magpie-openai-pool`.

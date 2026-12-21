@@ -33,7 +33,7 @@
     mail_link_ignored: "邮箱链接已识别",
     failed: "授权失败",
   };
-  let preview = null, previewSource = "", lastSeq = 0, polling = null, busy = false, poolBusy = false, checkingDraft = false, activeTab = "import";
+  let preview = null, previewSource = "", lastSeq = 0, polling = null, busy = false, poolBusy = false, checkingDraft = false, activeTab = "exit";
   const jobStates = new Map();
   const rowMessages = new Map();
   // Magpie restarts its plugin host about once an hour (community plugin
@@ -411,24 +411,182 @@
       title: "尚未向 chatgpt.com 查询生图额度，点击检测/刷新获取真实额度",
     };
   }
+  const exitTests = new Map();
+  const exitDrafts = new Map();
+  let exitBusy = false;
+  let officialView;
+
+  function markButton(account, restore = false) {
+    const button = el("button", "btn secondary small", restore ? "撤销标记" : "标记失效");
+    button.disabled = !restore && !account.editable;
+    button.onclick = () => {
+      button.textContent = restore ? "确认撤销" : "确认移入墓场";
+      button.onclick = () => runExit(restore ? "restore" : "retire", [account]);
+    };
+    return button;
+  }
+
+  function renderGraveyard(records) {
+    const list = $("graveList");
+    list.replaceChildren();
+    $("graveCount").textContent = records?.length ?? "—";
+    if (!records?.length) list.append(el("p", "muted", records ? "暂无已确认失效的账号。" : "无法读取本地墓场。"));
+    for (const record of records || []) {
+      const row = el("article", "exit-row");
+      const info = el("div", "exit-details");
+      const status = record.enabled == null ? "官方列表未匹配" : record.enabled ? "官方仍启用" : "官方已停用";
+      info.append(el("strong", "", `${record.email} · ${record.plan}`),
+        el("div", record.enabled ? "exit-warning" : "muted tiny",
+          `手动确认失效 · ${new Date(record.at).toLocaleString()} · ${status}`));
+      row.append(info, markButton(record, true));
+      list.append(row);
+    }
+  }
+
+  function renderOfficialProvider({ officialProvider: view }) {
+    if (exitBusy) return;
+    officialView = view;
+    renderGraveyard(view?.graveyard);
+    const accounts = (view?.accounts || []).filter(account => !account.retired);
+    const enabled = accounts.filter(account => account.enabled);
+    const list = $("officialProviderAccounts");
+    const stats = $("officialProviderStats");
+    list.replaceChildren();
+    stats.replaceChildren();
+    $("testAllExits").disabled = !enabled.some(account => account.editable);
+    $("officialProviderMeta").textContent = view?.provider?.connected
+      ? `官方 ${view.provider.accountCount} 个 · 墓场隐藏 ${view.accounts.length - accounts.length} 个 · ${new Date(view.provider.lastCheckedAt).toLocaleTimeString()} 读取缓存`
+      : "无法读取官方 Provider，请检查 Magpie 网关和配置文件。";
+    $("officialProviderNote").textContent = view?.modelOverrides
+      ? `${view.modelOverrides} 条 Codex 模型规则优先于账号设置。`
+      : "选择「直连」可固定主号直连。其他账号可逐个绑定不同的代理。";
+    if (!view?.provider?.connected) return;
+    for (const [label, value] of [
+      ["启用 / 列表", `${enabled.length} / ${accounts.length}`],
+      ["指定直连", accounts.filter(account => account.choice === "direct").length],
+      ["指定代理", accounts.filter(account => account.choice && account.choice !== "direct").length],
+      ["可选代理", view.choices.length],
+    ]) {
+      const stat = el("div", "official-provider-stat");
+      stat.append(el("strong", "", value), el("span", "", label));
+      stats.append(stat);
+    }
+    if (!accounts.length) list.append(el("p", "muted", view.accounts.length ? "所有账号已标记失效。" : "请在官方 Codex Provider 手动添加账号。"));
+    for (const store of [exitDrafts, exitTests]) {
+      for (const key of store.keys()) if (!accounts.some(account => account.revision === key)) store.delete(key);
+    }
+    for (const account of accounts) {
+      const { revision, email, plan, editable, label, source } = account;
+      const row = el("article", "exit-row");
+      const info = el("div", "exit-details");
+      const head = el("div", "official-provider-account-main");
+      head.append(el("strong", "", email), el("span", "pill neutral", plan),
+        el("span", account.enabled ? "pill good" : "pill neutral", account.enabled ? "启用" : "停用"));
+      info.append(head, el("div", "", `当前出口 · ${label}（${source}）`));
+      const quota = account.windows.map(window =>
+        `${window.name} 剩余 ${window.remaining == null ? "—" : window.remaining + "%"}`).join(" · ");
+      info.append(el("div", "muted tiny", (quota || "暂无额度缓存") + (account.error ? " · 上次读取异常" : "")));
+      const result = exitTests.get(revision);
+      const shared = accounts.some(other => other !== account && other.route === account.route);
+      const duplicate = result?.ip && accounts.some(other =>
+        other !== account && exitTests.get(other.revision)?.ip === result.ip);
+      if (result) info.append(el("div", result.ip ? "tiny" : "exit-warning", result.ip
+        ? `${result.ip} · ${result.loc} · ${result.ms} ms · ${new Date(result.at).toLocaleTimeString()}`
+        : result.error));
+      if (duplicate || shared) info.append(el("div", "exit-warning",
+        duplicate ? "与其他账号实测 IP 相同" : "与其他账号使用相同出口配置"));
+      const actions = el("div", "exit-actions");
+      const select = el("select");
+      select.setAttribute("aria-label", `${email} ${plan} 出口`);
+      select.add(new Option("继承默认", ""));
+      select.add(new Option("直连", "direct"));
+      for (const option of view.choices) select.add(new Option(option.label + " · " + option.value, option.value));
+      if (account.choice === "custom") {
+        const current = new Option(label + "（保留）", "custom");
+        current.disabled = true;
+        select.add(current);
+      }
+      select.value = exitDrafts.get(revision) ?? account.choice;
+      select.disabled = !editable;
+      const save = el("button", "btn primary small", "保存");
+      const test = el("button", "btn secondary small", "检测出口");
+      let confirming = false;
+      function update() {
+        confirming = false;
+        save.textContent = "保存";
+        const changed = select.value !== account.choice;
+        save.disabled = !editable || !changed;
+        test.disabled = !editable || changed;
+        if (changed) exitDrafts.set(revision, select.value);
+        else exitDrafts.delete(revision);
+        $("testAllExits").disabled = exitDrafts.size > 0 || !enabled.some(item => item.editable);
+      }
+      select.onchange = update;
+      update();
+      save.onclick = () => {
+        if (confirming) return runExit("save", [account], select.value);
+        confirming = true;
+        save.textContent = "确认保存";
+      };
+      test.onclick = () => runExit("test", [account]);
+      actions.append(select, save, test, markButton(account));
+      row.append(info, actions);
+      if (!editable) row.append(el("span", "exit-warning", "账号或配置无法唯一匹配，请到 Magpie 核对"));
+      list.append(row);
+    }
+  }
+
+  async function runExit(action, accounts, choice) {
+    if (exitBusy) return;
+    exitBusy = true;
+    const status = $(activeTab === "graveyard" ? "graveMessage" : "exitMessage");
+    const list = $("officialProviderAccounts");
+    list.inert = true;
+    $("graveList").inert = true;
+    $("testAllExits").disabled = true;
+    $("refreshOfficialProvider").disabled = true;
+    let failures = 0;
+    try {
+      for (const [index, account] of accounts.entries()) {
+        const { id, revision } = account;
+        status.textContent = action === "test" ? `正在检测 ${index + 1} / ${accounts.length}…` : "正在保存…";
+        try {
+          const result = await api("exit/" + action, { id, revision, choice });
+          if (action === "test") exitTests.set(revision, result);
+          else exitDrafts.delete(revision);
+        } catch (error) {
+          if (action !== "test") throw error;
+          failures++;
+          exitTests.set(revision, { error: error.message });
+        }
+      }
+      if (action !== "test") officialView = await api("official-provider");
+      status.textContent = {
+        test: `已检测 ${accounts.length} 个出口，失败 ${failures} 个。`,
+        save: "已保存账号出口。",
+        read: "已重读配置和缓存。",
+        retire: "已移入账号墓场，官方启停状态保持不变。",
+        restore: "已撤销失效标记，官方启停状态保持不变。",
+      }[action];
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      exitBusy = false;
+      list.inert = false;
+      $("graveList").inert = false;
+      $("refreshOfficialProvider").disabled = false;
+      renderOfficialProvider({ officialProvider: officialView });
+    }
+  }
+
   function classBadgeInfo(account) {
-    if (account.subscriptionClass === "subscription") {
-      return { cls: "good", text: "订阅池", title: "已通过 Codex models endpoint 验证，可用于文本请求" };
-    }
-    if (account.subscriptionClass === "plus-image") {
-      return { cls: "warn", text: "PLUS 待官方", title: "ChatGPT Web 已确认 Plus 订阅，账号应补充到官方 Provider，不进入本地免费生图池" };
-    }
-    if (account.subscriptionClass === "free-image") {
-      return { cls: "warn", text: "免费生图池", title: "只确认了 ChatGPT Web 生图能力，不参与 ChatGPT/Codex 文本路由" };
-    }
-    return { cls: "neutral", text: "待检测", title: "尚未确认账号属于订阅池或免费生图池" };
+    return { cls: "good", text: "免费生图", title: "已确认 Free 套餐" };
   }
   function setPoolBusyState(next) {
     poolBusy = next;
-    const hasRows = !!$("poolList")?.querySelector(".account-row");
+    const hasRows = !!$("poolList")?.querySelector(".account-row:not(.archived)");
     $("refreshAllPool").disabled = poolBusy || !hasRows;
     if ($("syncProviders")) $("syncProviders").disabled = poolBusy;
-    if ($("syncOfficialCodex")) $("syncOfficialCodex").disabled = poolBusy;
     if ($("refreshStatsQuota")) $("refreshStatsQuota").disabled = poolBusy || !hasRows;
     if ($("reloadStats")) $("reloadStats").disabled = poolBusy;
   }
@@ -511,53 +669,6 @@
       setPoolBusyState(false);
     }
   }
-  async function syncOfficialCodexNow() {
-    if (poolBusy || busy) return;
-    setPoolBusyState(true);
-    try {
-      const accessOnly = $("officialAccessOnly")?.checked === true;
-      const res = await api("codex/sync", { accessOnly });
-      await loadPool();
-      const failed = Number(res.failed || 0);
-      const skipped = Number(res.skipped || 0);
-      const suffix = accessOnly ? "（仅 access token，官方不会续期）" : "（官方补充并接管续期）";
-      if (res.synced > 0) {
-        notice(`已将 ${res.synced} 个订阅账号补充到官方 Provider${suffix} · 本地加密号池仍保留原账号，但 Plus 不进入本地生图 · 跳过 ${skipped} 个 · 失败 ${failed} 个`);
-      } else if (failed > 0) {
-        notice(`没有完成官方 Provider 同步 · 跳过 ${skipped} 个 · 失败 ${failed} 个，请检查账号是否保留完整 OAuth 凭据`, true);
-      } else {
-        const plusImage = Number(res.plusImage || 0);
-        notice(plusImage > 0
-          ? `检测到 ${plusImage} 个 Plus 账号，但缺少完整官方 Codex OAuth，请导入官方凭据后同步；账号不会进入本地免费生图池`
-          : `没有可补充到官方 Provider 的订阅账号 · 跳过 ${skipped} 个 · 本地增强号池未移除账号`);
-      }
-    } catch (err) {
-      notice("官方 Provider 同步失败：" + err.message, true);
-    } finally {
-      setPoolBusyState(false);
-    }
-  }
-  async function importCodexAuthFiles(files) {
-    if (poolBusy || busy || !files?.length) return;
-    setPoolBusyState(true);
-    try {
-      const documents = [];
-      for (const file of files) {
-        if (file.size > 1024 * 1024) throw new Error(file.name + " 超过 1 MiB");
-        documents.push(await file.text());
-      }
-      const res = await api("codex/import-auth", { documents });
-      await loadPool();
-      const failed = Number(res.failed || 0);
-      notice(`官方凭据导入完成：发现 ${res.total || 0} 个账号，写入本地号池 ${res.added || 0} 个`
-        + `${res.refreshed ? `，已刷新 ${res.refreshed} 个` : ""}`
-        + `${failed ? `，失败 ${failed} 个` : ""}。原有账密、2FA 和邮箱链接会继续保留`);
-    } catch (err) {
-      notice("官方凭据导入失败：" + err.message, true);
-    } finally {
-      setPoolBusyState(false);
-    }
-  }
   async function loadPendingDraft() {
     if (busy || checkingDraft) return;
     checkingDraft = true;
@@ -587,8 +698,6 @@
     const totalQuota = Number(qs.totalQuota ?? 0);
     const totalSuccess = Number(qs.totalSuccess ?? 0);
     const totalFail = Number(qs.totalFail ?? 0);
-    const subscriptionAccounts = Number(qs.subscription ?? accounts.filter((a) => a.subscriptionClass === "subscription").length);
-    const plusImageAccounts = Number(qs.plusImage ?? accounts.filter((a) => a.subscriptionClass === "plus-image").length);
     const freeImageAccounts = Number(qs.freeImage ?? accounts.filter((a) => a.subscriptionClass === "free-image").length);
 
     $("statTotalAccounts").textContent = String(totalAccounts);
@@ -599,8 +708,6 @@
       : String(totalQuota);
     $("statTotalSuccess").textContent = String(totalSuccess);
     $("statTotalFail").textContent = String(totalFail);
-    $("statSubscriptionAccounts").textContent = String(subscriptionAccounts);
-    $("statPlusImageAccounts").textContent = String(plusImageAccounts);
     $("statFreeImageAccounts").textContent = String(freeImageAccounts);
     $("statQuotaNote").textContent = uncheckedAccounts > 0
       ? `尚有 ${uncheckedAccounts} 个账号未检测额度`
@@ -662,10 +769,7 @@
       tr.append(planTd);
 
       const codexTd = el("td");
-      const codexText = account.codexAccessStatus === "verified"
-        ? "已验证" : account.codexAccessStatus === "not-verified"
-          ? "仅生图" : "未检测";
-      codexTd.append(el("span", "pill " + (account.codexAccessStatus === "verified" ? "good" : "neutral"), codexText));
+      codexTd.textContent = account.planType || "—";
       tr.append(codexTd);
 
       const statusTd = el("td");
@@ -724,16 +828,30 @@
     }
     const list = $("poolList");
     list.replaceChildren();
-    if (!data.accounts.length) {
-      list.append(el("div", "empty", "独立号池暂无账号。请在「批量导入」进行网页登录授权或批量导入 TXT 账号。"));
+    const archived = data.archived || [];
+    if (archived.length) {
+      const summaryText = data.total ? $("poolSummary").textContent : "活跃账号 0 个";
+      $("poolSummary").textContent = `${summaryText} · 仅存档 ${archived.length} 个`;
+    }
+    if (!data.accounts.length && !archived.length) {
+      list.append(el("div", "empty", "本地增强号池暂无账号。官方账号由 Magpie/Codex 管理，本地免费生图账号可在「批量导入」导入 TXT。"));
       setPoolBusyState(poolBusy);
       return;
     }
-    for (const account of data.accounts) {
+    for (const account of [...data.accounts, ...archived]) {
       const item = el("div", "account-row" + (account.priority ? " is-priority" : ""));
       const left = el("div", "account-main");
       const head = el("div", "account-head");
       head.append(el("strong", "", account.slotLabel || account.email));
+      const { showDetails, details } = accountDetails(account);
+      if (archived.includes(account)) {
+        item.classList.add("archived");
+        head.append(el("span", "pill neutral", "仅存档"));
+        left.append(head, el("small", "", "仅保留四要素，不刷新、不参与调度"));
+        item.append(left, showDetails, details);
+        list.append(item);
+        continue;
+      }
       if (account.priority) {
         head.append(el("span", "pill priority", "优先"));
       }
@@ -777,6 +895,47 @@
       side.append(quotaPill);
 
       const controls = el("div", "account-buttons");
+      controls.append(showDetails, priorityControl(account));
+      addActiveControls(account, controls);
+      side.append(controls);
+      item.append(side, details);
+      list.append(item);
+    }
+    setPoolBusyState(poolBusy);
+
+    function priorityControl(account) {
+      const priorityLabel = document.createElement("label");
+      priorityLabel.className = "priority-switch";
+      priorityLabel.title = "开启后该账号将加入优先号池，生图与对话请求会优先调度";
+      const priorityInput = document.createElement("input");
+      priorityInput.type = "checkbox";
+      priorityInput.checked = account.priority === true;
+      priorityInput.setAttribute("aria-label", "优先使用该账号");
+      priorityInput.addEventListener("change", async () => {
+        const nextPriority = priorityInput.checked;
+        priorityLabel.classList.add("busy");
+        priorityInput.disabled = true;
+        try {
+          await api("priority", { id: account.id, priority: nextPriority });
+          await loadPool();
+          notice(nextPriority ? "已开启优先使用，该账号已加入优先号池" : "已关闭优先使用，该账号已移出优先号池");
+        } catch (err) {
+          priorityInput.checked = !nextPriority;
+          notice("更新优先状态失败：" + err.message, true);
+        } finally {
+          priorityLabel.classList.remove("busy");
+          priorityInput.disabled = false;
+        }
+      });
+      priorityLabel.append(
+        priorityInput,
+        el("span", "switch-track", ""),
+        el("span", "switch-label", "优先使用"),
+      );
+      return priorityLabel;
+    }
+
+    function accountDetails(account) {
       const details = el("div", "account-details hidden");
       const detailValues = {};
       const detailFields = [
@@ -844,34 +1003,10 @@
           showDetails.textContent = "显示四要素";
         }
       });
-      const priorityLabel = document.createElement("label");
-      priorityLabel.className = "priority-switch";
-      priorityLabel.title = "开启后该账号将加入优先号池，生图与对话请求会优先调度";
-      const priorityInput = document.createElement("input");
-      priorityInput.type = "checkbox";
-      priorityInput.checked = account.priority === true;
-      priorityInput.setAttribute("aria-label", "优先使用该账号");
-      priorityInput.addEventListener("change", async () => {
-        const nextPriority = priorityInput.checked;
-        priorityLabel.classList.add("busy");
-        priorityInput.disabled = true;
-        try {
-          await api("priority", { id: account.id, priority: nextPriority });
-          await loadPool();
-          notice(nextPriority ? "已开启优先使用，该账号已加入优先号池" : "已关闭优先使用，该账号已移出优先号池");
-        } catch (err) {
-          priorityInput.checked = !nextPriority;
-          notice("更新优先状态失败：" + err.message, true);
-        } finally {
-          priorityLabel.classList.remove("busy");
-          priorityInput.disabled = false;
-        }
-      });
-      priorityLabel.append(
-        priorityInput,
-        el("span", "switch-track", ""),
-        el("span", "switch-label", "优先使用"),
-      );
+      return { showDetails, details };
+    }
+
+    function addActiveControls(account, controls) {
       const refresh = el("button", "btn secondary small", "检测/刷新");
       refresh.type = "button";
       refresh.disabled = poolBusy;
@@ -903,13 +1038,8 @@
         }
         catch (err) { notice(err.message, true); remove.disabled = false; }
       });
-      controls.append(showDetails, priorityLabel, refresh, remove);
-      side.append(controls);
-      item.append(side);
-      item.append(details);
-      list.append(item);
+      controls.append(refresh, remove);
     }
-    setPoolBusyState(poolBusy);
   }
   let poolSweepRefreshTimer = null;
   let lastPoolRefreshAt = 0;
@@ -931,9 +1061,11 @@
       const data = await api("accounts");
       renderPoolView(data);
       renderStatsView(data);
+      if (!exitBusy) renderOfficialProvider(data);
       scheduleSweepFollowup(data.sweepRunning === true);
     } catch (err) {
       $("poolList").replaceChildren(el("p", "muted", "无法读取号池：" + err.message));
+      if (activeTab === "exit" || activeTab === "graveyard") await runExit("read", []);
     }
   }
   async function loadStats() {
@@ -949,7 +1081,10 @@
         },
         quotaStats: data.quotaStats,
         accounts: data.accounts || [],
+        archived: data.archived || [],
+        officialProvider: data.officialProvider,
       });
+      if (!exitBusy) renderOfficialProvider(data);
     } catch (err) {
       $("statsMeta").textContent = "无法读取额度统计：" + err.message;
     }
@@ -961,6 +1096,9 @@
       button.classList.toggle("active", selected);
       button.setAttribute("aria-selected", selected ? "true" : "false");
     });
+    hidden("exitPanel", next !== "exit");
+    hidden("graveyardPanel", next !== "graveyard");
+    if (next === "exit" || next === "graveyard") runExit("read", []);
     hidden("importPanel", next !== "import");
     hidden("poolPanel", next !== "pool");
     hidden("statsPanel", next !== "stats");
@@ -1245,15 +1383,12 @@
       $("pasteAccounts").focus();
       notice("文本框已清空，可以继续批量追加下一批账号到同一个号池");
     });
+    $("refreshOfficialProvider").onclick = () => runExit("read", []);
+    $("reloadGraveyard").onclick = () => runExit("read", []);
+    $("testAllExits").onclick = () => runExit("test", officialView.accounts.filter(item => item.enabled && item.editable && !item.retired));
     $("refreshAccounts").addEventListener("click", loadPool);
     $("refreshAllPool").addEventListener("click", () => refreshAccounts({ all: true }));
     $("syncProviders")?.addEventListener("click", syncProvidersNow);
-    $("syncOfficialCodex")?.addEventListener("click", syncOfficialCodexNow);
-    $("importCodexAuth")?.addEventListener("click", () => $("codexAuthFiles")?.click());
-    $("codexAuthFiles")?.addEventListener("change", (event) => {
-      void importCodexAuthFiles(Array.from(event.target.files || []));
-      event.target.value = "";
-    });
     $("refreshStatsQuota")?.addEventListener("click", () => refreshAccounts({ all: true, quotaOnly: true }));
     $("reloadStats")?.addEventListener("click", loadStats);
     $("savePolicy")?.addEventListener("click", savePolicy);
@@ -1262,152 +1397,6 @@
     $("logOnlyFailures")?.addEventListener("change", loadLogs);
     $("logLimit")?.addEventListener("change", loadLogs);
 
-    // --- web OAuth sign-in -------------------------------------------------
-    let oauthPollTimer = null;
-    let lastDoneOAuthId = "";
-    function stopOAuthPoll() {
-      if (oauthPollTimer) { clearInterval(oauthPollTimer); oauthPollTimer = null; }
-    }
-    function showOAuthResult(kind, text, showPoolBtn = false) {
-      const box = $("oauthResult");
-      if (!box) return;
-      box.className = "oauth-result " + (kind === "ok" ? "ok" : "fail");
-      if ($("oauthResultText")) $("oauthResultText").textContent = text;
-      hidden("oauthResult", false);
-      hidden("oauthViewPool", !showPoolBtn);
-    }
-    function renderOAuthState(st) {
-      if (!st || st.state === "idle" || st.state === "canceled") {
-        stopOAuthPoll();
-        hidden("oauthBox", true);
-        hidden("oauthResult", true);
-        hidden("oauthWaitingArea", false);
-        if ($("oauthStart")) { $("oauthStart").disabled = false; $("oauthStart").textContent = "生成授权链接"; }
-        return;
-      }
-      hidden("oauthBox", false);
-      if (st.url && $("oauthUrlInput")) $("oauthUrlInput").value = st.url;
-      const statusEl = $("oauthStatus");
-      if (st.state === "waiting") {
-        hidden("oauthWaitingArea", false);
-        hidden("oauthResult", true);
-        if ($("oauthStart")) { $("oauthStart").disabled = false; $("oauthStart").textContent = "重新生成链接"; }
-        if (statusEl) {
-          statusEl.textContent = st.callbackListening
-            ? "等待浏览器完成授权（本地回调 127.0.0.1:1455 已就绪；也可以复制链接到任意浏览器登录）…"
-            : "提示：1455 端口被占用或保留。请打开或复制上方链接在浏览器登录后，将跳转后的完整地址粘贴到下方提交。";
-        }
-      } else if (st.state === "exchanging") {
-        hidden("oauthWaitingArea", false);
-        hidden("oauthResult", true);
-        if (statusEl) statusEl.textContent = "已收到授权回调，正在换取令牌、检测剩余生图额度并入池…";
-      } else if (st.state === "done") {
-        stopOAuthPoll();
-        hidden("oauthWaitingArea", true);
-        if ($("oauthStart")) { $("oauthStart").disabled = false; $("oauthStart").textContent = "继续授权下一个号"; }
-        if ($("oauthCallbackInput")) $("oauthCallbackInput").value = "";
-        const planSeg = st.planType ? ` · ${String(st.planType).toUpperCase()}` : "";
-        const quotaSeg = typeof st.imageQuota === "number"
-          ? ` · 剩余生图额度 ${st.imageQuota}`
-          : (st.quotaChecked ? " · 额度已同步" : "");
-        const msg = `✓ 网页授权成功：${st.accountLabel || "新账号"}${planSeg}${quotaSeg}，已入池并同步到 Providers`;
-        showOAuthResult("ok", msg, true);
-        if (st.id !== lastDoneOAuthId) {
-          lastDoneOAuthId = st.id || "done";
-          notice(msg);
-          void loadPool();
-        }
-      } else if (st.state === "failed") {
-        stopOAuthPoll();
-        hidden("oauthWaitingArea", false);
-        if ($("oauthStart")) { $("oauthStart").disabled = false; $("oauthStart").textContent = "重新生成链接"; }
-        const msg = "授权失败：" + (st.error || "请重新生成授权链接重试");
-        if (statusEl) statusEl.textContent = msg;
-        showOAuthResult("fail", msg, false);
-        notice("网页" + msg, true);
-      }
-    }
-    async function pollOAuthStatus() {
-      try {
-        const st = await api("oauth/status");
-        renderOAuthState(st);
-      } catch {}
-    }
-    async function startWebOAuth() {
-      const btn = $("oauthStart");
-      if (btn) { btn.disabled = true; btn.textContent = "正在生成…"; }
-      hidden("oauthResult", true);
-      try {
-        const proxy = ($("proxyInput")?.value || $("poolProxyInput")?.value || "").trim();
-        const st = await api("oauth/start", { proxy });
-        renderOAuthState(st);
-        stopOAuthPoll();
-        oauthPollTimer = setInterval(() => { void pollOAuthStatus(); }, 1200);
-        notice("已生成网页授权链接：可点击「打开网页授权」或「复制链接」到浏览器登录");
-      } catch (err) {
-        if (btn) { btn.disabled = false; btn.textContent = "生成授权链接"; }
-        showOAuthResult("fail", "无法生成授权链接：" + err.message, false);
-        notice("无法生成授权链接：" + err.message, true);
-      }
-    }
-    $("oauthStart")?.addEventListener("click", startWebOAuth);
-    $("oauthViewPool")?.addEventListener("click", () => {
-      tab("pool");
-    });
-    $("goOAuth")?.addEventListener("click", () => {
-      tab("import");
-      $("oauthCard")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      void startWebOAuth();
-    });
-    $("oauthOpen")?.addEventListener("click", async () => {
-      try {
-        await api("oauth/open", {});
-        notice("已在系统浏览器中打开授权页面");
-      } catch (err) {
-        const url = $("oauthUrlInput")?.value || "";
-        if (url) window.open(url, "_blank", "noopener,noreferrer");
-        notice("请在新打开的页面授权，或点「复制链接」手动打开：" + err.message, true);
-      }
-    });
-    $("oauthCopy")?.addEventListener("click", async () => {
-      const url = $("oauthUrlInput")?.value || "";
-      if (!url) return;
-      try {
-        await navigator.clipboard.writeText(url);
-        notice("授权链接已复制到剪贴板，可粘贴到任意浏览器或无痕窗口完成登录");
-      } catch {
-        $("oauthUrlInput").focus();
-        $("oauthUrlInput").select();
-        document.execCommand?.("copy");
-        notice("已选中授权链接，请按 Ctrl+C 复制到浏览器打开");
-      }
-    });
-    $("oauthSubmitCallback")?.addEventListener("click", async () => {
-      const raw = ($("oauthCallbackInput")?.value || "").trim();
-      if (!raw) {
-        showOAuthResult("fail", "请先粘贴浏览器跳转后的回调链接或授权码", false);
-        return;
-      }
-      const btn = $("oauthSubmitCallback");
-      if (btn) { btn.disabled = true; btn.textContent = "提交中…"; }
-      hidden("oauthResult", true);
-      if ($("oauthStatus")) $("oauthStatus").textContent = "正在提交回调、换取令牌并检测剩余生图额度…";
-      try {
-        const res = await api("oauth/callback", { callbackUrl: raw });
-        renderOAuthState(res);
-      } catch (err) {
-        showOAuthResult("fail", "回调提交失败：" + err.message, false);
-        notice("回调提交失败：" + err.message, true);
-      } finally {
-        if (btn) { btn.disabled = false; btn.textContent = "提交回调"; }
-      }
-    });
-    $("oauthCancel")?.addEventListener("click", async () => {
-      stopOAuthPoll();
-      try { await api("oauth/cancel", {}); } catch {}
-      renderOAuthState({ state: "canceled" });
-      notice("已取消网页授权");
-    });
     $("copyLogs")?.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText($("logView").innerText);
@@ -1418,7 +1407,6 @@
     });
     function refreshOnReturn() {
       loadPendingDraft();
-      if (oauthPollTimer) void pollOAuthStatus();
       if (!busy && !poolBusy && Date.now() - lastPoolRefreshAt > 2500) {
         void loadPool();
       }
@@ -1435,7 +1423,8 @@
       }
       if (ev.data?.event === "action") {
         const id = ev.data?.data?.id;
-        if (id === "manage-pool") tab("pool");
+        if (id === "manage-exits") tab("exit");
+        else if (id === "manage-pool") tab("pool");
         else if (id === "stats") tab("stats");
         else if (id === "batch-import") {
           tab("import");
@@ -1446,7 +1435,7 @@
     });
     if (location.hash === "#action=manage-pool") tab("pool");
     else if (location.hash === "#action=stats") tab("stats");
-    else if (location.hash === "#action=batch-import") $("pasteAccounts").focus();
+    else if (location.hash === "#action=batch-import") { tab("import"); $("pasteAccounts").focus(); }
     updateLineCounter();
     setBusy(false);
     loadPendingDraft();

@@ -1,14 +1,42 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { runBatch } from "../lib/importer.mjs";
+import { runBatch as runImport } from "../lib/importer.mjs";
 import { normalizeWorkerResult, loginHTTPAccount } from "../lib/dsh-http-auth.mjs";
 import { GPTFreePoolPlugin } from "../index.mjs";
 
+const runBatch = options => runImport({
+  archiveRead: async () => [],
+  retiredRead: async () => [],
+  checkQuota: async () => ({ ok: true, planType: "free" }),
+  ...options,
+});
 const seed = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 const jwt = (exp) => [
   Buffer.from('{"alg":"RS256","typ":"JWT"}').toString("base64url"),
   Buffer.from(JSON.stringify({ exp })).toString("base64url"), "signature",
 ].join(".");
+
+test("archived and retired addresses skip login, paid and unverified plans cannot enter the pool", async () => {
+  const attempts = [], saved = [];
+  const result = await runBatch({
+    file: "virtual.txt", consent: true,
+    read: async () => ["past", "dead", "paid", "unknown"].map(name => `${name}@example.org----pw----${seed}`).join("\n"),
+    archiveRead: async () => [{ email: "past@example.org" }],
+    retiredRead: async () => [{ user: "dead@example.org · team" }],
+    login: async account => {
+      attempts.push(account.email);
+      return { tokens: { access: "fresh" } };
+    },
+    verifyToken: async () => ({ accepted: true }),
+    checkQuota: async account => ({ ok: true, planType: account.email.startsWith("paid") ? "plus" : null }),
+    savePool: async account => saved.push(account),
+  });
+  assert.deepEqual(attempts, ["paid@example.org", "unknown@example.org"]);
+  assert.deepEqual(saved, []);
+  assert.equal(result.failed.length, 4);
+  assert.match(result.failed[2].reason, /仅接收 Free/);
+  assert.match(result.failed[3].reason, /无法确认 Free/);
+});
 
 test("dry-run parses three import formats, without contacting upstream", async () => {
   const content = [
@@ -156,17 +184,16 @@ test("bridge sends login credentials through stdin, not process argv", async () 
   assert.equal(result.tokens.access, "platform-token");
 });
 
-test("Magpie provider still exposes its native in-app import entry", async () => {
+test("Magpie provider exposes only its native local import entry", async () => {
   const plug = await GPTFreePoolPlugin();
   const config = { provider: {} };
   await plug.config(config);
   assert("gptfree-pool" in config.provider);
-  assert.equal(plug.auth.methods.length, 2);
+  assert.equal(plug.auth.methods.length, 1);
   assert.equal(plug.auth.methods[0].type, "oauth");
-  assert.equal(plug.auth.methods[1].type, "oauth");
 });
 
-test("runBatch invokes checkQuota best-effort after saving & reporting progress without failing batch", async () => {
+test("runBatch requires a verified Free quota before saving", async () => {
   const future = jwt(Math.floor(Date.now() / 1000) + 3600);
   const content = [
     `q1@example.com----pw1----${seed}`,
@@ -192,15 +219,15 @@ test("runBatch invokes checkQuota best-effort after saving & reporting progress 
       if (record.email === "q1@example.com") {
         throw new Error("transient chatgpt.com timeout");
       }
+      return { ok: true, planType: "free" };
     },
   });
-  assert.equal(res.added, 2);
-  assert.equal(res.failed.length, 0);
+  assert.equal(res.added, 1);
+  assert.equal(res.failed.length, 1);
   assert.deepEqual(quotaCalls, ["q1@example.com", "q2@example.com"]);
   assert.deepEqual(events, [
-    "progress:1",
     "quota:q1@example.com",
-    "progress:2",
     "quota:q2@example.com",
+    "progress:2",
   ]);
 });

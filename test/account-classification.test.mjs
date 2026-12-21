@@ -13,9 +13,9 @@ const jwt = (claims) => [
 test("classification separates Codex subscription and web image accounts", () => {
   const codex = jwt({ "https://api.openai.com/auth": { chatgpt_account_id: "acct_1" } });
   const web = jwt({ client_id: "app_2SKx67EdpoN0G6j64rFvigXD" });
-  assert.equal(classifyAccount({ token: codex, codexVerified: true }).subscriptionClass, ACCOUNT_CLASSES.SUBSCRIPTION);
-  assert.equal(classifyAccount({ token: web, imageVerified: true }).subscriptionClass, ACCOUNT_CLASSES.FREE_IMAGE);
-  assert.equal(classifyAccount({ token: web, imageVerified: true, planType: "plus" }).subscriptionClass, ACCOUNT_CLASSES.PLUS_IMAGE);
+  assert.equal(classifyAccount({ token: codex, codexVerified: true }).subscriptionClass, ACCOUNT_CLASSES.UNKNOWN);
+  assert.equal(classifyAccount({ token: web, imageVerified: true }).subscriptionClass, ACCOUNT_CLASSES.UNKNOWN);
+  assert.equal(classifyAccount({ token: web, imageVerified: true, planType: "plus" }).subscriptionClass, ACCOUNT_CLASSES.SUBSCRIPTION);
   assert.equal(classifyAccount({ token: "", imageVerified: false }).subscriptionClass, ACCOUNT_CLASSES.UNKNOWN);
 });
 
@@ -33,15 +33,15 @@ test("Plus web image accounts remain distinct from free image accounts", async (
     totp: "",
     accessToken: web,
   }], store.state);
-  assert.equal(summary.accounts[0].subscriptionClass, ACCOUNT_CLASSES.PLUS_IMAGE);
-  assert.equal(summary.quotaStats.plusImage, 1);
+  assert.equal(summary.accounts[0].subscriptionClass, ACCOUNT_CLASSES.SUBSCRIPTION);
+  assert.equal(summary.quotaStats.subscription, 1);
 });
 
 test("image quota is stored independently from unavailable text usage", async () => {
   const store = createInMemoryStatsStore();
   await recordQuotaCheck({
     email: "free@example.com",
-    quota: 4,
+    quota: 4, planType: "free",
     subscriptionClass: ACCOUNT_CLASSES.FREE_IMAGE,
     subscriptionEvidence: "chatgpt-web-image-verified",
     codexAccessStatus: "not-verified",

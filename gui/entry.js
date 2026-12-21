@@ -4,7 +4,7 @@
   try {
     if (typeof magpie.onAction === "function") {
       magpie.onAction((data) => {
-        if (typeof data?.id === "string" && ["batch-import", "manage-pool"].includes(data.id))
+        if (typeof data?.id === "string" && ["batch-import", "manage-pool", "manage-exits"].includes(data.id))
           pendingAction = data.id;
       });
     }
