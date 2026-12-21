@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.0
+
+- Added searchable per-account Mihomo exits with dedicated loopback listeners and local health snapshots.
+- Added encrypted lifetime usage snapshots to the graveyard, with token counts, cache-inclusive totals, estimated USD and unpriced calls.
+
 ## 0.11.0
 
 - Added per-account Codex exit settings, cached quota windows and manual exit tests.

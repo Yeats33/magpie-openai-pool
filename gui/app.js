@@ -438,6 +438,19 @@
       info.append(el("strong", "", `${record.email} · ${record.plan}`),
         el("div", record.enabled ? "exit-warning" : "muted tiny",
           `手动确认失效 · ${new Date(record.at).toLocaleString()} · ${status}`));
+      const usage = record.usage;
+      if (usage) {
+        const format = value => value.toLocaleString("en-US");
+        const usd = usage.unpriced && usage.unpriced === usage.calls ? "未计价"
+          : `$${usage.cost.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })} USD`;
+        const totals = el("div", "grave-usage");
+        totals.append(el("span", "muted", "终生用量"), el("strong", "", `${format(usage.tokens)} Token`),
+          el("strong", "", usd));
+        info.append(totals, el("div", "muted tiny",
+          `含缓存 ${format(usage.total)} Token · ${format(usage.calls)} 次调用` +
+          (usage.unpriced ? ` · ${format(usage.unpriced)} 次未计价` : "") +
+          (record.cached ? ` · 历史快照 ${new Date(record.usageAt).toLocaleString()}` : "")));
+      } else info.append(el("div", "muted tiny", "终生用量 · 暂无可匹配的历史记录"));
       row.append(info, markButton(record, true));
       list.append(row);
     }
@@ -460,12 +473,23 @@
     $("officialProviderNote").textContent = view?.modelOverrides
       ? `${view.modelOverrides} 条 Codex 模型规则优先于账号设置。`
       : "选择「直连」可固定主号直连。其他账号可逐个绑定不同的代理。";
+    const nodes = view?.clash?.nodes || [];
+    const ready = nodes.filter(node => node.ready);
+    const filter = $("clashSearch").value.trim().toLowerCase();
+    const visible = new Set(nodes.filter(node => node.label.toLowerCase().includes(filter)));
+    const sorted = [...nodes].sort((left, right) =>
+      Number(right.ready) - Number(left.ready) || left.label.localeCompare(right.label, "zh"));
+    $("clashSearch").disabled = !nodes.length;
+    $("clashState").textContent = !view?.clash?.at ? "未读取到本机节点列表"
+      : view.clash.stale ? "节点状态已过期，暂停新绑定"
+      : `${ready.length} / ${nodes.length} 内核健康 · ${new Date(view.clash.at).toLocaleTimeString()} 更新` +
+        (filter ? ` · 匹配 ${visible.size} 个` : "");
     if (!view?.provider?.connected) return;
     for (const [label, value] of [
       ["启用 / 列表", `${enabled.length} / ${accounts.length}`],
       ["指定直连", accounts.filter(account => account.choice === "direct").length],
       ["指定代理", accounts.filter(account => account.choice && account.choice !== "direct").length],
-      ["可选代理", view.choices.length],
+      ["可选代理", view.choices.length + ready.length],
     ]) {
       const stat = el("div", "official-provider-stat");
       stat.append(el("strong", "", value), el("span", "", label));
@@ -501,12 +525,28 @@
       select.add(new Option("继承默认", ""));
       select.add(new Option("直连", "direct"));
       for (const option of view.choices) select.add(new Option(option.label + " · " + option.value, option.value));
+      const draft = exitDrafts.get(revision);
+      if (draft?.startsWith("mihomo:") && !ready.some(node => node.value === draft)) {
+        exitDrafts.delete(revision);
+        info.append(el("div", "exit-warning", "所选节点已不可用，未保存此选择"));
+      }
+      const chosen = exitDrafts.get(revision) ?? account.choice;
+      const group = el("optgroup");
+      group.label = "Clash · Mihomo";
+      for (const node of sorted) {
+        if (!visible.has(node) && node.value !== chosen && node.value !== account.choice) continue;
+        const detail = !node.ready ? " · 不可用" : node.delay ? ` · ${node.delay} ms` : " · 未测速";
+        const option = new Option(node.label + detail, node.value);
+        option.disabled = !node.ready;
+        group.append(option);
+      }
+      if (group.childElementCount) select.append(group);
       if (account.choice === "custom") {
         const current = new Option(label + "（保留）", "custom");
         current.disabled = true;
         select.add(current);
       }
-      select.value = exitDrafts.get(revision) ?? account.choice;
+      select.value = chosen;
       select.disabled = !editable;
       const save = el("button", "btn primary small", "保存");
       const test = el("button", "btn secondary small", "检测出口");
@@ -560,11 +600,14 @@
           exitTests.set(revision, { error: error.message });
         }
       }
-      if (action !== "test") officialView = await api("official-provider");
+      if (action !== "test") {
+        if (activeTab === "graveyard") status.textContent = "正在读取 Magpie 历史用量…";
+        officialView = await api(activeTab === "graveyard" ? "official-provider?usage=1" : "official-provider");
+      }
       status.textContent = {
         test: `已检测 ${accounts.length} 个出口，失败 ${failures} 个。`,
         save: "已保存账号出口。",
-        read: "已重读配置和缓存。",
+        read: activeTab === "graveyard" ? "已读取墓场记录。" : "已重读配置和缓存。",
         retire: "已移入账号墓场，官方启停状态保持不变。",
         restore: "已撤销失效标记，官方启停状态保持不变。",
       }[action];
@@ -1385,6 +1428,7 @@
     });
     $("refreshOfficialProvider").onclick = () => runExit("read", []);
     $("reloadGraveyard").onclick = () => runExit("read", []);
+    $("clashSearch").oninput = () => renderOfficialProvider({ officialProvider: officialView });
     $("testAllExits").onclick = () => runExit("test", officialView.accounts.filter(item => item.enabled && item.editable && !item.retired));
     $("refreshAccounts").addEventListener("click", loadPool);
     $("refreshAllPool").addEventListener("click", () => refreshAccounts({ all: true }));

@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { createOfficialProvider } from "../lib/official-provider-status.mjs";
 import { listPool, pauseNonFree, upsertPool } from "../lib/pool-vault.mjs";
 import { traceExit } from "../lib/trace-exit.mjs";
+import { readMihomo } from "../lib/mihomo.mjs";
 
 async function fixture(context) {
   const root = await mkdtemp(join(tmpdir(), "official-codex-"));
@@ -27,7 +28,7 @@ async function fixture(context) {
   await write();
   const calls = [], traces = [];
   const options = {
-    root, vault: root,
+    root, vault: root, catalog: () => readMihomo(join(root, "exits.json")),
     query: async path => {
       calls.push(path);
       if (path === "accounts?provider=codex") return rows;
@@ -130,4 +131,67 @@ test("a plan change pauses the matching free record without marking it dead", as
   await pauseNonFree(record, "plus", host);
   assert.equal((await listPool(host))[0].planType, "plus");
   assert.deepEqual((await host.read()).graveyard, []);
+});
+
+test("Mihomo bindings use only current independent listeners and preserve other accounts", async context => {
+  const host = await fixture(context);
+  const file = join(host.root, "exits.json");
+  const node = { id: "0123456789abcdefabcd", port: 25011, label: "West", ready: true, delay: 32 };
+  const publish = (nodes, at = Date.now()) => writeFile(file, JSON.stringify({ at, nodes }));
+  await publish([node]);
+  let listening = false;
+  const provider = createOfficialProvider({ ...host.options, listening: async () => listening });
+  const view = await provider.read();
+  const choice = view.clash.nodes[0].value;
+  assert.doesNotMatch(JSON.stringify(view), /25011|127\.0\.0\.1/);
+  const input = { ...view.accounts[1], choice };
+  await assert.rejects(provider.manage("save", input), /不可用/);
+  listening = true;
+  await publish([node], Date.now() - 180000);
+  await assert.rejects(provider.manage("save", input), /不可用/);
+  await publish([{ ...node, ready: false }]);
+  await assert.rejects(provider.manage("save", input), /不可用/);
+  for (const nodes of [[node, node], [{ ...node, port: 9090 }], [{ ...node, label: "http://secret" }]]) {
+    await publish(nodes);
+    assert.deepEqual((await provider.read()).clash.nodes, []);
+    await assert.rejects(provider.manage("save", input), /已保存代理/);
+  }
+  await publish([node]);
+  await provider.manage("save", input);
+  const saved = await provider.read();
+  assert.equal(saved.accounts[0].choice, "@test");
+  assert.equal(saved.accounts[1].choice, choice);
+  assert.equal(saved.accounts[1].label, "Clash · West");
+  await provider.manage("test", saved.accounts[1]);
+  assert.deepEqual(host.traces, ["http://127.0.0.1:25011"]);
+});
+
+test("lifetime usage matches exact Codex workspaces and keeps encrypted snapshots after deletion", async context => {
+  const host = await fixture(context);
+  const totals = { provider: "codex", account: host.email.toUpperCase(), input: 20, output: 5, cache_read: 13,
+    cache_write: 7, reasoning: 3, calls: 2, cost: 0.45, unpriced: 1, ignored: "secret" };
+  let rows = [];
+  const options = { ...host.options, query: async path => path === "usage?period=all&provider=codex" ? rows : host.options.query(path) };
+  const provider = createOfficialProvider(options);
+  const read = async () => (await provider.read({ usage: true })).graveyard[0];
+  await provider.manage("retire", (await provider.read()).accounts[0]);
+  assert.equal((await read()).usage, null);
+  rows = [totals, { ...totals, account: host.rows[1].user }, { ...totals, provider: "other" }, { ...totals, from: "remote" }];
+  const record = await read();
+  assert.deepEqual(record.usage, { tokens: 25, total: 45, calls: 2, cost: 0.45, unpriced: 1 });
+  assert.equal(record.cached, false);
+  assert.doesNotMatch(JSON.stringify(record), /secret|sampleperson/);
+  const file = join(host.root, "graveyard.enc.json");
+  const original = await readFile(file, "utf8");
+  assert.doesNotMatch(original, /tokens|0\.45/);
+  host.rows.shift();
+  for (const changed of [rows, [], [totals, totals], [{ ...totals, input: 1 }], [{ ...totals, cost: null }]]) {
+    rows = changed;
+    assert.deepEqual((await read()).usage, record.usage);
+    assert.equal(await readFile(file, "utf8"), original);
+  }
+  const offline = createOfficialProvider({ ...options, query: async () => { throw new Error("offline"); } });
+  const backup = (await offline.read({ usage: true })).graveyard[0];
+  assert.deepEqual(backup.usage, record.usage);
+  assert.equal(backup.cached, true);
 });

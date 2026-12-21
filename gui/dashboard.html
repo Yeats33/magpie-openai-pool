@@ -41,9 +41,17 @@
             </div>
           </div>
           <div id="officialProviderStats" class="official-provider-stats"></div>
+          <div class="clash-bar">
+            <div>
+              <strong>Clash · Mihomo</strong>
+              <div id="clashState" class="muted tiny" role="status"></div>
+            </div>
+            <input id="clashSearch" type="search" placeholder="按地区或节点名称筛选" aria-label="筛选 Clash 节点" autocomplete="off">
+          </div>
           <p id="officialProviderNote" class="muted tiny"></p>
           <details class="muted tiny"><summary>代理设置、检测范围和失效标记</summary>
             <p>在官方 Codex Provider 手动添加账号。在 Magpie 设置 → 网络中添加代理。继承按 Provider、全局、系统的顺序生效。模型级设置优先。</p>
+            <p>Clash 节点按账号独立绑定，不改变共享策略组。延迟来自内核最近一次健康检查。不可用的节点不能新绑定，已绑定的配置会保留。</p>
             <p>检测通过 curl 访问 Cloudflare，仅反映当前配置下的网络出口，系统默认可能与主程序不同。标记失效只影响本插件，请在官方 Provider 单独停用账号。</p>
           </details>
           <div id="exitMessage" role="status" aria-live="polite"></div>
@@ -56,6 +64,7 @@
           <button type="button" class="btn secondary small" id="reloadGraveyard">重新读取</button>
         </div>
         <p class="muted">仅记录你确认失效的账号。停用不会自动入墓。标记后跳过出口检测和本地导入，保留原有归档。撤销只移除本地标记，官方登录与启停状态由你管理。</p>
+        <p class="muted tiny">终生用量仅覆盖本机 Magpie 留存的 Codex 历史。Token 默认按输入和输出统计，另列含缓存总量。USD 按模型价格估算，不代表订阅实付。</p>
         <div id="graveMessage" role="status" aria-live="polite"></div>
         <div id="graveList" class="official-provider-accounts"></div>
       </section>
@@ -289,7 +298,7 @@
       </section>
       <div id="notice" class="notice hidden" role="status"></div>
     </main>
-    <footer>OpenAI账号池 v0.11.0 · 基于 yang0/magpie-gptfree 二次开发，请遵守上游使用规则与账号授权范围。</footer>
+    <footer>OpenAI账号池 v0.12.0 · 基于 yang0/magpie-gptfree 二次开发，请遵守上游使用规则与账号授权范围。</footer>
   </div>
 </body>
 </html>

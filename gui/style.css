@@ -157,6 +157,11 @@ td:first-child { font-variant-numeric: tabular-nums; color: var(--muted) }
 .exit-warning { color: var(--warn); font-size: 12px }
 #exitMessage, #graveMessage { color: var(--accent); font-size: 13px; margin-top: 6px }
 .exit-buttons { display: flex; flex-wrap: wrap; gap: 6px }
+.clash-bar, .grave-usage { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; font-size: 13px }
+.clash-bar { justify-content: space-between; padding: 8px 0 }
+.clash-bar input { border: 1px solid var(--line); background: var(--card); padding: 8px; border-radius: 7px; color: var(--text); width: min(100%, 240px) }
+.grave-usage { font-variant-numeric: tabular-nums; margin-top: 6px }
+.grave-usage strong { font-size: 16px }
 #exitPanel { padding: 0; border: 0; background: transparent }
 #exitPanel .official-provider-card { margin: 0 }
 #exitPanel summary { cursor: pointer }
