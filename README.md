@@ -27,6 +27,8 @@
 
 `smart` 对应官方默认策略（空字符串）。`pace` 按剩余额度和重置时间调度，排在末位也可能先使用。另可选择 `drain`、`pace-drain`、`rotate`、`usage`、`weight`、`free`、`fast`。额度、重置、健康状态、限流与会话亲和仍由 Magpie 处理。
 
+选择 `weight` 后，插件页面会显示“账号权重”管理区。每个账号可设置 1–1000 的整数权重，权重按比例参与分配。插件配置项 `newAccountWeight` 控制此前未配置账号首次纳入权重配置时的默认值，默认是 99，范围为 1–1000。可在 Magpie 的插件设置中修改，例如 `magpie plugin options github:Yeats33/magpie-openai-pool '{"newAccountWeight":123}'`，重载插件后生效。已有账号的配置保持不变。页面只写入非默认值，并通过 Magpie 官方 Provider route 接口保存，保留账号顺序、登录状态和出口配置。低权重账号仍可能收到请求，因此权重模式适合均衡消耗和降低兜底账号的使用比例，不提供严格的“其他账号全部用尽后才使用”保证。
+
 插件在服务端访问本机 Magpie Web，默认地址为 `127.0.0.1:3430`，可通过 `MAGPIE_WEB_ADDR` 指定回环地址。宿主需提供 `MAGPIE_WEB_KEY` 或 `MAGPIE_WEB_RUNKEY`。无法连接或鉴权失败时，只显示本地策略，禁止修改调度和顺序。密钥不会传到插件页面。
 
 插件通过 `GET /api/providers` 核对账号列表，通过 `POST /api/provider/route` 保存策略，通过 `POST /api/provider/arrange` 提交完整顺序。排序不写 `providers.json` 或 `logins.json`，不修改账号出口映射或 OAuth 凭据。若变更首位会触发官方切换登录，请先在 Magpie 固定当前登录账号，再重读并重试。若配置过期、账号无法唯一匹配或接口未确认结果，请重读后核对，不要重复提交。

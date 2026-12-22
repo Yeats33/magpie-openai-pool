@@ -413,6 +413,7 @@
   }
   const exitTests = new Map();
   const exitDrafts = new Map();
+  const weightDrafts = new Map();
   let exitBusy = false;
   let officialView;
 
@@ -467,6 +468,47 @@
       $("saveOfficialRouting").disabled = routing.disabled || !routing.value || routing.value === current;
     };
     routing.onchange();
+    const weightRows = $("officialWeightRows");
+    const saveWeights = $("saveOfficialWeights");
+    $("officialWeightDefault").textContent = String(view?.newAccountWeight ?? 99);
+    weightRows.replaceChildren();
+    const weightInputs = [];
+    const weightEnabled = view?.provider?.connected && current === "weight" && !!view.routingRevision;
+    const weightDraft = view?.routingRevision ? weightDrafts.get(view.routingRevision) : null;
+    for (const account of (view?.accounts || [])) {
+      const row = el("div", "official-weight-row");
+      row.append(el("span", "", `${account.email} · ${account.plan}${account.enabled ? "" : " · 停用"}${account.retired ? " · 已标记失效" : ""}`));
+      const input = document.createElement("input");
+      input.type = "number"; input.min = "1"; input.max = "1000"; input.step = "1";
+      const defaultWeight = Number.isInteger(account.weight) && account.weight >= 1 && account.weight <= 1000
+        ? account.weight : (view?.newAccountWeight ?? 99);
+      input.value = String(weightDraft?.get(account.id) ?? defaultWeight);
+      input.disabled = !weightEnabled || account.retired;
+      input.setAttribute("aria-label", `${account.email} 账号权重`);
+      input.oninput = () => {
+        const draft = weightDrafts.get(view.routingRevision) || new Map();
+        input.setCustomValidity("");
+        draft.set(account.id, input.value);
+        weightDrafts.set(view.routingRevision, draft);
+      };
+      row.append(input); weightRows.append(row); weightInputs.push([account.id, input]);
+    }
+    saveWeights.disabled = !weightEnabled || !weightInputs.some(([id]) =>
+      !(view.accounts.find(account => account.id === id)?.retired));
+    saveWeights.onclick = () => {
+      const invalid = weightInputs.find(([, input]) => !input.disabled &&
+        (!/^\d+$/.test(input.value.trim()) || Number(input.value) < 1 || Number(input.value) > 1000));
+      if (invalid) {
+        const input = invalid[1];
+        input.setCustomValidity("账号权重必须是 1 到 1000 的整数");
+        input.reportValidity?.();
+        input.focus();
+        return;
+      }
+      runExit("weights", [], {
+        weights: Object.fromEntries(weightInputs.map(([id, input]) => [id, Number(input.value)])),
+      });
+    };
     $("routingState").textContent = !view?.provider?.connected ? "调度信息不可用"
       : `当前策略 · ${current}` + (!view.routingRevision ? " · 无法连接官方管理接口，仅可查看"
         : !view.canOrder ? " · 账号列表无法唯一匹配，排序不可用" : "");
@@ -625,7 +667,7 @@
     let failures = 0;
     let refreshed = officialView;
     try {
-      if (action === "routing" || action === "order") {
+      if (action === "routing" || action === "order" || action === "weights") {
         status.textContent = "正在保存官方调度设置…";
         await api("official-provider/" + action, {
           revision: officialView.routingRevision,
@@ -648,11 +690,13 @@
       if (action !== "test") {
         if (activeTab === "graveyard") status.textContent = "正在读取 Magpie 历史用量…";
         refreshed = await api(activeTab === "graveyard" ? "official-provider?usage=1" : "official-provider");
+        if (action === "weights") weightDrafts.delete(officialView.routingRevision);
       }
       status.textContent = {
         test: `已检测 ${accounts.length} 个出口，失败 ${failures} 个。`,
         save: "已保存账号出口。",
         routing: "已保存官方 Codex 调度策略。",
+        weights: "已保存账号权重。",
         order: value?.direction ? "已调整启用账号顺序。" : "已将该 Pro Lite 账号移至启用账号末位。",
         read: activeTab === "graveyard" ? "已读取墓场记录。" : "已重读配置和缓存。",
         retire: "已移入账号墓场，官方启停状态保持不变。",

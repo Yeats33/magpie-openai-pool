@@ -7,6 +7,7 @@ import { CODEX_BASE, discoverPoolModels, poolFetch } from "./lib/codex-pool.mjs"
 import { GUI_PORT, startGuiServer } from "./lib/gui-service.mjs";
 import { createPoolConnector, POOL_MARKER, POOL_PROVIDER } from "./lib/pool-connection.mjs";
 import { nativeImportMethod } from "./lib/provider-native-signin.mjs";
+import { DEFAULT_NEW_ACCOUNT_WEIGHT, normalizeNewAccountWeight } from "./lib/official-provider-status.mjs";
 
 let sharedClient = null;
 let sharedConnector = null;
@@ -44,7 +45,8 @@ export const OpenAIPoolGuiPlugin = async (ctx, options) => {
   // startGuiServer waits for the port, so the plugin load does not: the
   // pool's provider side needs no GUI service and its models hook must
   // register at once ("OpenAI账号池 has no endpoint configured" otherwise).
-  startGuiServer({ port, onPoolChange: () => connection.sync() }).catch(async (error) => {
+  const newAccountWeight = normalizeNewAccountWeight(options?.newAccountWeight, DEFAULT_NEW_ACCOUNT_WEIGHT);
+  startGuiServer({ port, newAccountWeight, onPoolChange: () => connection.sync() }).catch(async (error) => {
     const message = "OpenAI账号池 GUI service could not start (" +
       String(error?.message || error) + "); the pool provider stays available, " +
       "the sidebar page is unavailable until the plugin host restarts";
@@ -74,8 +76,9 @@ export const OpenAIPoolGuiPlugin = async (ctx, options) => {
  * Every admitted vault account is synchronized to its own Magpie Providers
  * account row, allowing individual selection, preferred routing, and failover.
  */
-export const OpenAIPoolPlugin = async (ctx = {}) => {
+export const OpenAIPoolPlugin = async (ctx = {}, options = {}) => {
   const connector = ensurePoolConnector(ctx);
+  const newAccountWeight = normalizeNewAccountWeight(options?.newAccountWeight, DEFAULT_NEW_ACCOUNT_WEIGHT);
   return {
     config: async (cfg) => {
       cfg.provider ??= {};
@@ -96,7 +99,8 @@ export const OpenAIPoolPlugin = async (ctx = {}) => {
       // account-pool management.
       methods: [
         nativeImportMethod({
-          ...(connector ? { server: () => startGuiServer({ port: GUI_PORT, onPoolChange: () => sharedConnector?.sync() }) } : {}),
+          ...(connector ? { server: () => startGuiServer({ port: GUI_PORT, newAccountWeight,
+            onPoolChange: () => sharedConnector?.sync() }) } : {}),
           syncPool: () => sharedConnector?.sync(),
           claimSlotKey: (slot, key) => sharedConnector?.claimKey(slot, key),
           activeKey: () => (sharedActiveKey ? sharedActiveKey() : ""),

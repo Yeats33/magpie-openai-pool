@@ -63,6 +63,16 @@
               <button id="saveOfficialRouting" type="button" class="btn secondary small" disabled>保存调度策略</button>
             </div>
           </div>
+          <div id="officialWeights" class="weight-panel">
+            <div class="section-head">
+              <div>
+                <strong>账号权重</strong>
+                <div class="muted tiny">仅在 weight 模式下生效。新账号首次纳入权重配置时自动使用 <span id="officialWeightDefault">99</span>，可手动调整为 1–1000。权重越高，按比例分到的请求越多。</div>
+              </div>
+              <button id="saveOfficialWeights" type="button" class="btn secondary small" disabled>保存账号权重</button>
+            </div>
+            <div id="officialWeightRows" class="official-weight-rows"></div>
+          </div>
           <div class="clash-bar">
             <div>
               <strong>Clash · Mihomo</strong>

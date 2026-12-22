@@ -69,6 +69,10 @@
       "keepAlive": true,
       "icon": "gui/chatgpt.png"
     },
+    "options": {
+      "port": 37986,
+      "newAccountWeight": 99
+    },
     "actions": [
       {
         "id": "manage-exits",

@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createOfficialProvider } from "../lib/official-provider-status.mjs";
+import { createOfficialProvider, DEFAULT_NEW_ACCOUNT_WEIGHT, normalizeNewAccountWeight } from "../lib/official-provider-status.mjs";
 import { codexProvider, routings } from "../lib/official-provider-order.mjs";
 import { listPool, pauseNonFree, upsertPool } from "../lib/pool-vault.mjs";
 import { traceExit } from "../lib/trace-exit.mjs";
@@ -78,7 +78,7 @@ test("only a missing default Mihomo catalog can use the legacy service file", as
   assert.equal((await readMihomo(undefined, env, legacy)).stale, true);
 });
 
-async function routingFixture(context) {
+async function routingFixture(context, providerOptions = {}) {
   const host = await fixture(context);
   const [disabled, team] = host.rows;
   const lite = { ...team, user: "Lite@example.org", pin: "pro-pin", plan: "Pro Lite" };
@@ -105,7 +105,10 @@ async function routingFixture(context) {
         response.writeHead(409).end("private-provider-error");
         return;
       }
-      if (request.url === "/api/provider/route") current.routing = body.routing;
+      if (request.url === "/api/provider/route") {
+        current.routing = body.routing;
+        if (body.accountWeights && !current.ignoreWeights) current.accountWeights = body.accountWeights;
+      }
       if (request.url === "/api/provider/arrange" && !current.ignore)
         current.account.logins = body.accountOrder.map(user => logins.find(login => login.user === user));
       if (current.switchLogin) current.account.logins[0].active = false;
@@ -119,7 +122,7 @@ async function routingFixture(context) {
   context.after(() => server.close());
   const env = { MAGPIE_WEB_KEY: "fixture-web-key-1234", MAGPIE_WEB_ADDR: `127.0.0.1:${server.address().port}` };
   const web = (action, fields) => codexProvider(action, fields, env);
-  return { ...host, ...createOfficialProvider({ ...host.options, web }), current, requests, env, logins };
+  return { ...host, ...createOfficialProvider({ ...host.options, web, ...providerOptions }), current, requests, env, logins };
 }
 
 test("official route and arrange preserve disabled slots, exact workspace names, credentials and exits", async context => {
@@ -153,6 +156,145 @@ test("official route and arrange preserve disabled slots, exact workspace names,
   assert.deepEqual(await readFile(host.file), original);
   assert.equal(await readFile(file, "utf8"), "opaque OAuth data");
   assert.equal(host.calls.every(path => ["accounts?provider=codex", "quotas?kept=1&holds=0"].includes(path)), true);
+});
+
+test("new accounts default to 99, existing weights stay unchanged, and saves are idempotent", async context => {
+  const host = await routingFixture(context);
+  host.provider.accountWeights = { [host.rows[0].user]: 7 };
+  host.current.accountWeights = { [host.rows[0].user]: 7 };
+  host.provider.routing = "weight";
+  host.current.routing = "weight";
+  await host.write();
+  const original = await readFile(host.file);
+  const initial = await host.read();
+  assert.equal(initial.accounts.some(account => account.weight === 7), true);
+  assert.equal(initial.accounts.filter(account => account.weight === 99).length, initial.accounts.length - 1);
+  const weights = Object.fromEntries(initial.accounts.map(account => [account.id, account.weight]));
+  await host.manage("weights", { revision: initial.routingRevision, weights });
+  const request = host.requests.at(-1);
+  assert.equal(request[0], "/api/provider/route");
+  assert.equal(request[1].routing, "weight");
+  assert.deepEqual(request[1].accountWeights, Object.fromEntries(host.rows.map(row => [
+    row.user.toLowerCase(), row.user === host.rows[0].user ? 7 : 99,
+  ])));
+  const saved = await host.read();
+  assert.deepEqual(saved.accounts.map(account => account.weight), initial.accounts.map(account => account.weight));
+  const requestCount = host.requests.length;
+  await host.manage("weights", {
+    revision: saved.routingRevision,
+    weights: Object.fromEntries(saved.accounts.map(account => [account.id, account.weight])),
+  });
+  assert.equal(host.requests.length, requestCount);
+  const manualOne = await host.read();
+  await host.manage("weights", {
+    revision: manualOne.routingRevision,
+    weights: Object.fromEntries(manualOne.accounts.map((account, index) => [account.id, index === 2 ? 1 : account.weight])),
+  });
+  assert.equal((await host.read()).accounts[2].weight, 1);
+  assert.deepEqual(await readFile(host.file), original);
+});
+
+test("new account default weight is configurable, bounded, and survives save and reread", async context => {
+  assert.equal(DEFAULT_NEW_ACCOUNT_WEIGHT, 99);
+  assert.equal(normalizeNewAccountWeight(1), 1);
+  assert.equal(normalizeNewAccountWeight(1000), 1000);
+  assert.equal(normalizeNewAccountWeight(0), 99);
+  assert.equal(normalizeNewAccountWeight(1001), 99);
+  assert.equal(normalizeNewAccountWeight(1.5), 99);
+
+  for (const defaultWeight of [1, 37, 1000]) {
+    const host = await routingFixture(context, { newAccountWeight: defaultWeight });
+    host.provider.accountWeights = { [host.rows[0].user]: 7 };
+    host.current.accountWeights = { [host.rows[0].user]: 7 };
+    host.provider.routing = "weight";
+    host.current.routing = "weight";
+    await host.write();
+    const initial = await host.read();
+    assert.equal(initial.newAccountWeight, defaultWeight);
+    assert.equal(initial.accounts.filter(account => account.weight === defaultWeight).length,
+      initial.accounts.length - 1);
+    assert.equal(initial.accounts.some(account => account.weight === 7), true);
+    const weights = Object.fromEntries(initial.accounts.map(account => [account.id, account.weight]));
+    await host.manage("weights", { revision: initial.routingRevision, weights });
+    const saved = await host.read();
+    assert.equal(saved.newAccountWeight, defaultWeight);
+    assert.deepEqual(saved.accounts.map(account => account.weight), initial.accounts.map(account => account.weight));
+    assert.equal(saved.accounts.find(account => account.weight === 7)?.weight, 7);
+  }
+});
+
+test("account weights keep defaults, bounds, unknown fields, and disabled or retired account state", async context => {
+  const host = await routingFixture(context);
+  host.provider.accountWeights = { [host.rows[0].user]: 7, futureWeightField: 42 };
+  host.current.accountWeights = { [host.rows[0].user]: 7, futureWeightField: 42 };
+  host.provider.routing = "weight";
+  host.current.routing = "weight";
+  await host.write();
+  const initial = await host.read();
+  assert.equal(initial.accounts.every(account => Number.isInteger(account.weight) && account.weight >= 1 && account.weight <= 1000), true);
+  assert.equal(initial.accounts.filter(account => account.weight === 99).length, initial.accounts.length - 1);
+  await host.manage("retire", initial.accounts[0]);
+  const withRetired = await host.read();
+  const defaults = Object.fromEntries(withRetired.accounts.map(account => [account.id,
+    account.id === initial.accounts[0].id ? 1 : account.weight]));
+  await host.manage("weights", { revision: withRetired.routingRevision, weights: defaults });
+  const request = host.requests.at(-1);
+  assert.deepEqual(request[1].accountWeights, {
+    futureWeightField: 42,
+    ...Object.fromEntries(host.rows.filter(row => row.user !== host.rows[1].user)
+      .map(row => [row.user.toLowerCase(), row.user === host.rows[0].user ? 7 : 99])),
+  });
+  assert.equal(host.rows[0].on, false);
+  assert.equal(host.rows[1].on, true);
+  const after = await host.read();
+  assert.deepEqual(after.accounts.map((account, index) => index === 2 ? account.weight : 99),
+    after.accounts.map((account, index) => index === 2 ? 7 : 99));
+  assert.deepEqual(after.accounts.map(account => account.order), initial.accounts.map(account => account.order));
+  for (const value of [0, 1001, 1.5, NaN, "2"]) {
+    await assert.rejects(host.manage("weights", {
+      revision: after.routingRevision,
+      weights: { ...defaults, [after.accounts[0].id]: value },
+    }), /1 到 1000 的整数/);
+  }
+  assert.equal(host.requests.length, 1);
+});
+
+test("weight saves reject a stale account or strategy snapshot before sending an overwrite", async context => {
+  const host = await routingFixture(context);
+  host.provider.accountWeights = { [host.rows[0].user]: 7 };
+  host.current.accountWeights = { [host.rows[0].user]: 7 };
+  host.provider.routing = "weight";
+  host.current.routing = "weight";
+  await host.write();
+  const initial = await host.read();
+  const weights = Object.fromEntries(initial.accounts.map(account => [account.id, 99]));
+  host.current.accountWeights = { [host.rows[0].user]: 13 };
+  await assert.rejects(host.manage("weights", { revision: initial.routingRevision, weights }), /配置已变化/);
+  assert.equal(host.requests.length, 0);
+  const fresh = await host.read();
+  host.current.routing = "pace";
+  await assert.rejects(host.manage("weights", {
+    revision: fresh.routingRevision,
+    weights: Object.fromEntries(fresh.accounts.map(account => [account.id, 99])),
+  }), /配置已变化|请先将/);
+  assert.equal(host.requests.length, 0);
+});
+
+test("unconfirmed weight saves fail with a visible error and leave the remote values unchanged", async context => {
+  const host = await routingFixture(context);
+  host.provider.accountWeights = { [host.rows[0].user]: 7 };
+  host.current.accountWeights = { [host.rows[0].user]: 7 };
+  host.provider.routing = "weight";
+  host.current.routing = "weight";
+  await host.write();
+  const initial = await host.read();
+  host.current.ignoreWeights = true;
+  await assert.rejects(host.manage("weights", {
+    revision: initial.routingRevision,
+    weights: Object.fromEntries(initial.accounts.map(account => [account.id, 99])),
+  }), /官方账号权重未确认/);
+  assert.deepEqual(host.current.accountWeights, { [host.rows[0].user]: 7 });
+  assert.deepEqual((await host.read()).accounts.map(account => account.weight), initial.accounts.map(account => account.weight));
 });
 
 test("manual up and down exchange enabled neighbors across disabled slots and preserve the fixed login", async context => {

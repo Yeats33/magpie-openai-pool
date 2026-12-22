@@ -144,6 +144,11 @@ td:first-child { font-variant-numeric: tabular-nums; color: var(--muted) }
 .pool-list { margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden }
 .official-provider-card { margin: 14px 0 16px; padding: 14px 16px; border: 1px solid var(--active-card-border); border-radius: 12px; background: var(--good-bg) }
 .official-provider-card h3 { margin: 0; font-size: 14px }
+.weight-panel { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card) }
+.official-weight-rows { display: grid; gap: 7px }
+.official-weight-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line) }
+.official-weight-row:first-child { border-top: 0 }
+.official-weight-row input { width: 100%; padding: 6px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--text); font-variant-numeric: tabular-nums }
 .official-provider-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 10px 0 }
 .official-provider-stat { padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card) }
 .official-provider-stat strong { display: block; font-size: 18px; line-height: 1.2 }
